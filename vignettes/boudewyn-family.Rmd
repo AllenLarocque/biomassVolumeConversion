@@ -16,7 +16,7 @@ Planners need merchantable volume; LandR grows aboveground biomass (AGB). Every 
 into the other with Canada's national stand-level models is an approximation, because those models
 were built to run from volume to biomass only. This vignette does not try to pick a winner. It
 compares the approximations, the *Boudewyn family*, and shows how far apart they are and why. The
-spread between them is the honest statement of uncertainty.
+spread between them shows how sensitive results are to the choice of method.
 
 Computed with these parameter tables (`merchVolumeTables()`; full SHA-256 in `tb$versions`):
 `NFI-current@a59eb360`, `NFI-2007@d19dc66a`, `tableMerch@47981475`, on 2026-12-09.
@@ -117,9 +117,9 @@ fitted by the LandRCBM team to simulated output of equations 2–3 (CBMutils pul
 bias and parameter error are shared by all of them, so they do not shrink when cohorts are summed
 over a landscape (Roxburgh & Paul 2025). In one study of how errors build up in biomass estimates,
 the choice of model was the largest source of error (Picard et al. 2015). The spread between the
-members shown here measures the sensitivity of results to the choice of method. It is not the full
-error: biases that all members share (equation 1 and its Table 3 are common to every member) are
-absent from it, so it is a lower bound on the uncertainty from model choice. The package names its
+members shown here measures the sensitivity of results among the tested members. It can miss
+errors those members share: the form of equation 1 is common to every member, and its Table 3 to
+every member on the current tables. The package names its
 default, `boudewynSplit`, as a choice for consistency with LandRCBM, not as the most accurate
 member.
 
@@ -236,8 +236,9 @@ reason: it is below `vol_min`, where the stemwood share of Tables 6–7 is held 
 
 
 The three members on the current tables agree closely once stands are large: above 100 t/ha, route
-B and route A differ by at most 6.1 % for these four species, and
-the hybrid and route A stay within 5.7 % of route B. They part in young stands
+B and route A differ by at most 6.1 % for these four species, measured
+as route B / route A (5.7 % for the same pair measured as route A / route B), and the
+hybrid stays within 4.3 % of route B. They part in young stands
 and in the *take-off*, the range where merchantable volume starts to rise quickly. In young stands
 route B gives less: at 10 t/ha its volume is 0.68× route A's for black spruce, 0.61× route A's for white spruce, 0.82× route A's for lodgepole pine, 0.99× route A's for trembling aspen.
 In the take-off it gives more: up to 2.13 times route A's volume
@@ -469,7 +470,7 @@ Table: Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest
 |111/BC/12  |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
 |1100/BC/12 |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
 
-The largest ratios, for western redcedar (1000/BC/12 and the keys with the same parameters), are the white spruce jump on a larger scale: route A's forward curve reaches 80.0 t/ha at only 2.0 m³/ha, climbs to 147.1 t/ha at 5.0 m³/ha, and falls back to 80.3 t/ha at 34.5 m³/ha. Just below that dip the inverse is unique and returns the very small volume, while route B gives 75.2 m³/ha, a ratio of 37.6.
+The largest ratios, for yellow-cedar (*Chamaecyparis*; keys 1000 and 1001 in BC ecozones 12 and 13), are the white spruce jump on a larger scale: route A's forward curve reaches 80.0 t/ha at only 2.0 m³/ha, climbs to 147.1 t/ha at 5.0 m³/ha, and falls back to 80.3 t/ha at 34.5 m³/ha. Just below that dip the inverse is unique and returns the very small volume, while route B gives 75.2 m³/ha, a ratio of 37.6.
 
 The last column is the largest AGB at which the two routes still differ by more than 6 %. For the
 four TSA 40 species that AGB is at most
@@ -501,10 +502,9 @@ identical parameters in the NFI tables, so they appear in groups with the same v
 * **Is `tableMerch` final?** It is a Google Drive file without a stable URL; the package records its
   checksum.
 * **Gross or net?** Whether Boudewyn's volumes are gross or net, and at which utilisation standard,
-  matters for every member equally.
+  matters for every member.
 * **A propagated error band.** Table 1 gives each stage's rmse. A Monte Carlo through the stages
-  would add a band within each member; the spread between members would remain the larger
-  statement.
+  would add a band within each member, alongside the spread between members.
 
 # References
 
@@ -544,9 +544,11 @@ identical parameters in the NFI tables, so they appear in groups with the same v
   <https://www.donneesquebec.ca/recherche/dataset/placettes-echantillons-temporaires-du-cinquieme-inventaire>
 * National Forest Inventory (accessed 2026-12-08). *Biomass Calculator: model-based,
   volume-to-biomass conversion for forested and vegetated land in Canada* [parameter tables].
-  <https://nfi.nfis.org/en/biomass_models>; Internet Archive captures of 2022-01-21
-  (<https://web.archive.org/web/20220121111432/https://nfi.nfis.org/en/biomass_models>) and
-  2024-03-11 (<https://web.archive.org/web/20240311035624/https://nfi.nfis.org/en/biomass_models>).
+  <https://nfi.nfis.org/en/biomass_models>; *Biomass Calculator Help Page*,
+  <https://nfi.nfis.org/en/biomass_help>. Internet Archive captures of the models page, 2022-01-21
+  and 2024-03-11, not consulted by us directly:
+  <https://web.archive.org/web/20220121111432/https://nfi.nfis.org/en/biomass_models>,
+  <https://web.archive.org/web/20240311035624/https://nfi.nfis.org/en/biomass_models>.
 * Penner, M., Power, K., Muhairwe, C., Tellier, R., Wang, Y. (1997). *Canada's forest biomass
   resources: deriving estimates from Canada's forest inventory.* Information Report BC-X-370.
   Canadian Forest Service, Pacific Forestry Centre.

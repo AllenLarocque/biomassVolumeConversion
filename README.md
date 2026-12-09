@@ -59,7 +59,7 @@ Every member returns merchantable volume on the basis its Boudewyn model was fit
 volume on that basis in the other direction; the package converts no basis. The 2007 report and
 CBMutils describe that input as gross merchantable volume, except for the published BC fits, which
 used net merchantable volume. Whether the NFI's current (refitted) tables keep the same basis is not
-documented, so this is an open question for every member equally.
+documented, so the basis is an open question for every member that uses the current tables.
 
 ## Biomass to volume: `merchVolume()`
 
@@ -225,9 +225,9 @@ member.
 **7. The spread between members shows sensitivity to method choice.** When one fitted model is
 applied to every cohort, its bias and parameter error are shared by all of them and do not shrink
 when cohorts are summed over a landscape (Roxburgh & Paul 2025). The package reports the spread
-between coherent members, which shows how much the choice of method matters. It is not the full
-error: biases shared by every member (equation 1 and its Table 3 are common to all of them) do not
-appear in that spread, so it is a lower bound on the uncertainty from model choice. Its default,
+between coherent members, which measures how sensitive results are to the choice among the tested
+members. It can miss errors those members share: the form of equation 1 is common to every member,
+and its Table 3 to every member on the current tables. Its default,
 `boudewynSplit`, is chosen for consistency with LandRCBM, which splits biomass into carbon pools with
 the same tables (LandRCBM_split3pools); it is not claimed to be the most accurate member.
 
