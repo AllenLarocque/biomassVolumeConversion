@@ -32,3 +32,5 @@
   rows, so Yukon keys convert only in ecozones that NT covers in Table 5 (through the NT substitute
   of `CBMutils::boudewynParamsM3()`); the others still stop at Table 5. A caller passing `"YK"` to
   these members now gets "no parameters".
+* Vignette section 5, "Effect on a harvest plan": the TSA 40 comparison run (`boudewynSplit`
+  against `boudewynInverse` in `biomass_yieldTablesWS3` 0.4.0 and ws3), Figure 8 and Table 9.

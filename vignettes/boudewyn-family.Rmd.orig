@@ -608,9 +608,62 @@ identical parameters in the NFI tables, so they appear in groups with the same v
 
 # 5. Effect on a harvest plan
 
-> **Placeholder.** This section will hold the TSA 40 comparison run (`boudewynSplit` against
-> `boudewynInverse` in `biomass_yieldTablesWS3` and ws3): yield curves, the harvest plan and the
-> harvested volume. It is filled in by a later task of the implementation plan.
+The family was run in a full harvest-scheduling workflow: TSA 40 (Fort St. John, British Columbia)
+in harvestIntegration, with LandR yield curves from `biomass_yieldTablesWS3` 0.4.0 and the ws3
+planner, without fire, 2025–2035, seed 1. Two runs differ only in the conversion: the default
+`boudewynSplit` (route B) and `boudewynInverse` (route A, the conversion used before). The split run
+also computed every curve with `boudewynHybrid` and `boudewynInverse2007` for comparison; those two
+did not drive a plan. A run with `boudewynInverse` reproduced the earlier plan: every planned and applied output was
+identical (one cached curve value differed by 7.9e-7 relative, at a jump of that curve).
+
+**Curves.** Over TSA 40's 56 curves, the hybrid's age-band medians are about 2% below route B, with
+larger departures at some individual ages. Route A's medians are within 0.94–1.02 of route B by age
+band, but single curve ages depart much further: 0.47–1.76 times route B in the youngest band (0–39
+years), down to 0.18 at some older ages and up to 1.50 above 150 years; fir's species median is 19%
+below. `boudewynInverse2007` is the outlier: from age 60 onward its age-band medians are
+25–37% below route B, and across all ages its species medians are about 54% lower for fir, 38% lower
+for white and hybrid spruce and 33% lower for aspen. Figure 8 shows the most extensive curve of each
+of the three leading species by 2025 inventory area.
+
+```{r tsa40-curves, out.width = "100%", fig.cap = "Figure 8. TSA 40: merchantable volume against stand age for the most extensive curve class (species | site quality | ecoregion) of black spruce, trembling aspen and lodgepole pine within the 2025 inventory, under the four members."}
+knitr::include_graphics("figures/tsa40-volconv-curves.png")
+```
+
+**The plan.** ws3 maximises total volume subject to even flow in this configuration.
+
+| Measure | `boudewynSplit` | `boudewynInverse` | Ratio split / inverse |
+|---|---:|---:|---:|
+| Planned volume, first decade, 2025 plan (million m³) | 25.56 | 24.66 | 1.036 |
+| Planned volume, first decade, 2035 plan (million m³) | 22.50 | 21.70 | 1.037 |
+| Harvested area, 2025–2035 (ha) | 199,427 | 179,756 | 1.109 |
+| Removed biomass, 2025–2035 (Mt) | 34.53 | 31.76 | 1.087 |
+| Removed biomass per harvested ha (t) | 173.1 | 176.7 | 0.980 |
+| Mean age of removed biomass (years) | 135.7 | 137.6 | 0.986 |
+| Cut cells led by spruce (black / white / hybrid) | 71% (29 / 25 / 18) | 67% (18 / 29 / 20) | |
+| Cut cells led by lodgepole pine / trembling aspen | 23% / 3.5% | 20% / 10.6% | |
+
+Table: Table 9. TSA 40, `boudewynSplit` against `boudewynInverse` (same settings and seed).
+
+* **Volume.** ws3 planned 3.6–3.7% more merchantable volume in the first decade of both plans with
+  route B. On fixed inventories the route B curves give a similar margin: 2.8–3.0% more standing
+  volume on either run's 2025–2034 cuts, 3.5% more on the 2025 timber harvesting land base.
+* **Area and species.** The route B run cut 10.9% more area and removed 8.7% more biomass, with
+  2.0% less biomass per hectare. Its selected stands held less merchantable volume per hectare when
+  both selections are valued on the same (route B) curves, about 141 against 157 m³/ha in the first
+  decade. Black spruce, which has low standing volume per hectare, led more of its cut cells; aspen
+  and white spruce led fewer.
+* **Why the mix changed is not identified.** The black spruce curves are not higher under route B
+  (39.6 against 40.5 m³/ha at age 100 in Figure 8; not higher on the median either, though higher at some ages), so a direct gain for black spruce does not
+  explain its larger share. Changing the conversion changed which cells ws3 scheduled and when; with
+  a multi-period, even-flow solution, small changes in the relative yields of stand types and ages
+  can change the whole schedule. The comparison does not show which constraints drove it.
+* **Same cells, different years.** 2,992 cells were harvested in the same year in both runs, about
+  9–10% of each run's cuts. Over the whole 11-year window, 24,261 cells were harvested in both runs:
+  74% of the route B run's cuts and 82% of route A's.
+
+For a plan, the choice of member moves the total planned volume by a few per cent but can move the
+area, species mix and timing of the cut by much more. The analysis script is
+`analysis/tsa40-volconv-analyse.R` in the integration project.
 
 # 6. Open questions
 
