@@ -31,4 +31,8 @@ Every method also carries \code{direction}: \code{"toVolume"} (the default; used
 \code{"toBiomass"} (used by \code{\link[=standBiomass]{standBiomass()}}; a whole-chain function
 \verb{function(x, tables)} returning a \code{data.table} with \code{AGB}, \code{stem}, \code{merchStem}, \code{bark},
 \code{branches}, \code{foliage}; no onset and no stages).
+
+Whole-chain functions receive the rows that have volume in input order and \strong{must return their
+rows in that order} (row \code{i} of the output is row \code{i} of \code{x}); see the \emph{Row alignment} section of
+\code{\link[=merchVolume]{merchVolume()}} for the hidden \code{.mvRow} guard.
 }

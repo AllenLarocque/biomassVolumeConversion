@@ -22,15 +22,7 @@
   invisible(name)
 }
 
-#' Remove a registered member
-#'
-#' Removes an onset rule, stage model or method from the registry. Intended for tests and for
-#' replacing a member; it does nothing when `name` is not registered.
-#'
-#' @param kind One of `"onset"`, `"stem"`, `"merch"`, `"volume"`, `"method"`.
-#' @param name The registered name.
-#' @return `NULL`, invisibly.
-#' @export
+# Remove a registered member (internal; used by tests). Does nothing when `name` is not registered.
 unregisterMerchVolumeMember <- function(kind = c("onset", "stem", "merch", "volume", "method"), name) {
   kind <- match.arg(kind)
   members <- .registry[[kind]]
@@ -49,14 +41,22 @@ unregisterMerchVolumeMember <- function(kind = c("onset", "stem", "merch", "volu
 #'
 #' A `stem` or `merch` function may attach `attr(result, "lowConfidence")`, a logical per row; the
 #' flags are combined (logical OR) with the `lowConfidence` of the volume stage.
-#' Stage functions are called only for rows that have merchantable volume (onset `TRUE`, `AGB` > 0).
+#' Stage functions are called only for rows that have merchantable volume (onset `TRUE`, `AGB` > 0),
+#' in input order, and **must return one value per received row, in the received order** (row `i`
+#' of the output corresponds to row `i` of `x`). A function that merges or sorts by key must restore
+#' that order; a `volume` stage may return its table with the hidden `.mvRow` column it received
+#' to have the order checked and restored (see the *Row alignment* section of [merchVolume()]). The
+#' `lowConfidence` attribute may sit on the result of any stage (on the table or on `vol` for the
+#' volume stage); `NA` flags count as `FALSE`.
 #'
 #' @param stage One of `"stem"`, `"merch"`, `"volume"`.
 #' @param name Name to register the function under.
 #' @param fun The stage function.
 #' @param tables Character vector: names of the table sets the stage uses. They are used to fill
 #'   `paramVersion` (see [merchVolume()]).
-#' @param overwrite Replace an existing member of the same name? Default `FALSE` gives an error.
+#' @param overwrite Replace an existing member of the same name? Default `FALSE` gives an error;
+#'   code that registers at run time (for example a module's `Init`) should pass `TRUE` or check
+#'   first, so a second run in one session does not fail.
 #' @return `name`, invisibly.
 #' @export
 registerMerchVolumeStage <- function(stage, name, fun, tables = character(), overwrite = FALSE) {
@@ -71,8 +71,8 @@ registerMerchVolumeStage <- function(stage, name, fun, tables = character(), ove
 #'
 #' An onset rule decides which rows have any merchantable volume. Signature
 #' `function(x, tables, minMerchAge)` returning a logical, one value per row. Rows where it is
-#' `FALSE` get volume 0 and the stage functions are not called for them. The built-in rule is
-#' `ageThreshold`: `x$age >= minMerchAge & x$age > 0`.
+#' `FALSE` get volume 0 and the stage functions are not called for them; `NA` also gives 0, with a
+#' warning. The built-in rule is `ageThreshold`: `x$age >= minMerchAge & x$age > 0`.
 #'
 #' @param name Name to register the function under.
 #' @param fun The onset function.
@@ -84,9 +84,7 @@ registerMerchVolumeOnset <- function(name, fun, overwrite = FALSE) {
   .addMember("onset", name, fun, overwrite)
 }
 
-#' List registered onset rules
-#' @return A named list of onset functions.
-#' @export
+# List registered onset rules (internal).
 merchVolumeOnsets <- function() .registry$onset
 
 #' Register a method
@@ -102,6 +100,10 @@ merchVolumeOnsets <- function() .registry$onset
 #' `"toBiomass"` (used by [standBiomass()]; a whole-chain function
 #' `function(x, tables)` returning a `data.table` with `AGB`, `stem`, `merchStem`, `bark`,
 #' `branches`, `foliage`; no onset and no stages).
+#'
+#' Whole-chain functions receive the rows that have volume in input order and **must return their
+#' rows in that order** (row `i` of the output is row `i` of `x`); see the *Row alignment* section of
+#' [merchVolume()] for the hidden `.mvRow` guard.
 #'
 #' @param name Name to register the method under.
 #' @param method The method list.
@@ -210,17 +212,42 @@ merchVolumeMethod <- function(method) {
   stop("`method` must be a registered name, a method list or a function.", call. = FALSE)
 }
 
+# Shape-based test: is `method` one method (bare function or method list) rather than a
+# vector or list of methods? A method list has a function `chain`, or `stages` naming only stages,
+# or the other method fields holding method-field values; a comparison list's element names do not
+# change this because its elements are names, functions or method lists.
+.isSingleMethod <- function(method) {
+  if (is.function(method)) return(TRUE)
+  if (!is.list(method)) return(FALSE)
+  nms <- names(method)
+  if (is.function(method[["chain"]])) return(TRUE)
+  if (is.list(method[["stages"]]) && all(names(method[["stages"]]) %in% .stages)) return(TRUE)
+  fieldOK <- c(
+    onset = is.character(method[["onset"]]) || is.function(method[["onset"]]),
+    direction = is.character(method[["direction"]]),
+    label = is.character(method[["label"]]),
+    tables = is.character(method[["tables"]]))
+  any(names(fieldOK) %in% nms & fieldOK[names(fieldOK)])
+}
+
 # method argument -> list of resolved methods (comparison mode when length > 1)
 .resolveMethods <- function(method) {
-  single <- is.function(method) ||
-    (is.list(method) && any(c("stages", "chain") %in% names(method)))
-  if (single) return(list(merchVolumeMethod(method)))
+  if (.isSingleMethod(method)) return(list(merchVolumeMethod(method)))
   if (is.character(method) || is.list(method)) {
     if (length(method) == 0L) stop("`method` is empty.", call. = FALSE)
-    return(lapply(as.list(method), merchVolumeMethod))
+    return(lapply(unname(as.list(method)), merchVolumeMethod))
   }
   stop("`method` must be a registered name, a method list, a function or a list of them.",
        call. = FALSE)
+}
+
+# Looks up a stage or onset reference (registered name or function) for method `m`.
+.resolveMember <- function(kind, ref, m) {
+  if (is.function(ref)) return(ref)
+  fun <- .registry[[kind]][[ref]]
+  if (is.null(fun))
+    stop(sprintf("Method '%s': the %s '%s' is not registered.", m$name, kind, ref), call. = FALSE)
+  fun
 }
 
 # Table sets a method declares: its own `tables` plus those of registered stages.
@@ -234,13 +261,15 @@ merchVolumeMethod <- function(method) {
   unique(as.character(sets))
 }
 
-# paramVersion hook: attr(tables, "paramVersion") is a named list/vector, one entry per table set
-# (Task 3 builds it when loading tables). Returns NA_character_ when nothing is available.
+# paramVersion hook: attr(tables, "paramVersion") is a named list or named character vector, one
+# version per table set (Task 3 builds it when loading tables). The declared sets that are present
+# and not NA are joined with ";" in declared order; NA_character_ when none is available.
 .paramVersionOf <- function(m, tables) {
   pv <- attr(tables, "paramVersion")
   sets <- .methodTableSets(m)
   if (is.null(pv) || length(sets) == 0L) return(NA_character_)
-  vals <- unlist(lapply(sets, function(s) pv[[s]]))
-  if (length(vals) == 0L) return(NA_character_)
-  paste(unique(as.character(vals)), collapse = "; ")
+  have <- sets[sets %in% names(pv)]
+  vals <- unlist(lapply(have, function(s) pv[[s]]))
+  vals <- as.character(vals[!is.na(vals)])
+  if (length(vals) == 0L) NA_character_ else paste(vals, collapse = ";")
 }

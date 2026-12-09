@@ -1,3 +1,6 @@
+unregisterMerchVolumeMember <- biomassVolumeConversion:::unregisterMerchVolumeMember
+merchVolumeOnsets <- biomassVolumeConversion:::merchVolumeOnsets
+
 # Toy members: stem = 0.5 * AGB, merch = 0.8 * stem, volume = 2 * merchStem.
 # Each call records the number of rows it received in `toyCalls`.
 toyCalls <- new.env()
@@ -37,6 +40,22 @@ registerToys <- function() {
       data.table::data.table(vol = rep(-1, nrow(x)), lowConfidence = FALSE,
                              stem = 1, merchStem = 1)
     }, label = "neg"))
+  # key-dependent members: a per-species multiplier through a keyed merge (which sorts by key)
+  mult <- data.table::data.table(canfi_species = c(101L, 204L, 304L), mult = c(1, 2, 3))
+  keyedChain <- function(restore) function(x, tables) {
+    r <- merge(data.table::data.table(canfi_species = x$canfi_species, AGB = x$AGB,
+                                      .mvRow = x$.mvRow, ord = seq_len(nrow(x))),
+               mult, by = "canfi_species")
+    if (restore) r <- r[order(r$ord)]
+    out <- data.table::data.table(vol = r$AGB * r$mult, lowConfidence = FALSE,
+                                  stem = r$AGB, merchStem = r$AGB)
+    if (!restore) out[, .mvRow := r$.mvRow]  # sorted by key, but carries the row id
+    out
+  }
+  registerMerchVolumeMethod("toyKeyed", list(onset = "ageThreshold", chain = keyedChain(TRUE),
+                                             label = "keyed"))
+  registerMerchVolumeMethod("toyKeyedId", list(onset = "ageThreshold", chain = keyedChain(FALSE),
+                                               label = "keyed id"))
   registerMerchVolumeMethod("toyForward", list(
     direction = "toBiomass",
     chain = function(x, tables) {
@@ -46,7 +65,7 @@ registerToys <- function() {
     },
     tables = "toySet", label = "toy forward"))
   function() {
-    for (n in c("toySplit", "toyChain", "toyBadLength", "toyNegative", "toyForward"))
+    for (n in c("toySplit", "toyChain", "toyBadLength", "toyNegative", "toyForward", "toyKeyed", "toyKeyedId"))
       unregisterMerchVolumeMember("method", n)
     unregisterMerchVolumeMember("stem", "toyStem")
     unregisterMerchVolumeMember("merch", "toyMerch")

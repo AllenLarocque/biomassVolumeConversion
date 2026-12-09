@@ -8,16 +8,32 @@
 #' `NA` `AGB` gives volume 0 with a warning. The method's onset rule decides which rows have any
 #' merchantable volume; the rest get 0 and the method's functions are not called for them (the
 #' onset is applied by `merchVolume()` before any method runs, and `minMerchAge` reaches only the
-#' onset rule). A method result with the wrong length, or with negative or non-finite `vol`, is an
-#' error naming the method. Whole-chain functions and stage functions are called with `(x, tables)`
-#' for the rows that have volume, in input order.
+#' onset rule). An onset rule that returns `NA` for a row gives that row volume 0, with a warning.
+#' A method result with the wrong length, or with negative or non-finite `vol`, is an
+#' error naming the method. In comparison mode, warnings about the input (`NA` `AGB`, `NA` onset)
+#' are given once per call, not once per method.
+#'
+#' @section Row alignment:
+#' The rows that have volume are passed to the method's functions in input order, and **row `i` of
+#' every output must correspond to row `i` of the input it received**. A member that merges or sorts
+#' by key must restore the received order. As a guard, the received table carries a hidden row-id
+#' column `.mvRow`; when a whole-chain function (or a volume stage) returns a table that still has
+#' a `.mvRow` column, `merchVolume()` checks it and reorders the rows by it. Without that column,
+#' position is trusted. `.mvRow` is never returned to the caller.
+#'
+#' @section Stage and chain signatures:
+#' Stage functions are `stem(x, tables)`, `merch(stem, x, tables)` and
+#' `volume(merchStem, x, tables)`; a whole-chain function is `chain(x, tables)`. The `stem` and
+#' `merch` outputs and the `lowConfidence` of the other stages are combined as described in
+#' [registerMerchVolumeStage()]. Per-row flags that are `NA` count as `FALSE`.
 #'
 #' @section paramVersion:
 #' A method declares the table sets it uses (`tables = <names>`, on the method or on its registered
-#' stages). `paramVersion` is taken from `attr(tables, "paramVersion")[[set]]` for those sets (several
-#' distinct values are joined with `"; "`), and is `NA_character_` when `tables` has no such
-#' attribute or the method declares no sets. Loading tables and setting the attribute is not part
-#' of this package skeleton.
+#' stages). `paramVersion` is built from `attr(tables, "paramVersion")`, a named list or named
+#' character vector with one version per table set: the declared sets that are present (matched by
+#' name) and not `NA` are joined with `";"` in declared order. It is `NA_character_` when `tables`
+#' has no such attribute, the method declares no sets, or none of the declared sets has a version.
+#' Loading tables and setting the attribute is not part of this package skeleton.
 #'
 #' @param x A `data.table` with one row per point: `AGB` (t/ha, total aboveground biomass of one
 #'   species), `age`, `canfi_species`, `juris_id`, `ecozone`. Mixed stands are one row per species;
@@ -35,71 +51,81 @@
 merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge = 15L,
                         intermediates = FALSE) {
   x <- .checkInput(x, c("AGB", "age", "canfi_species", "juris_id", "ecozone"))
+  if (!is.numeric(minMerchAge) || length(minMerchAge) != 1L || is.na(minMerchAge) || minMerchAge < 0)
+    stop("`minMerchAge` must be a single non-NA number >= 0.", call. = FALSE)
   methods <- .resolveMethods(method)
   for (m in methods) .checkDirection(m, "toVolume", "merchVolume")
+  if (anyNA(x$AGB))
+    warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
+  naOnset <- new.env(parent = emptyenv())
   blocks <- lapply(methods, .merchVolumeOne, x = x, tables = tables, minMerchAge = minMerchAge,
-                   intermediates = intermediates)
+                   intermediates = intermediates, naOnset = naOnset)
+  if (length(naOnset) > 0L)
+    warning(sprintf("The onset rule gave NA for up to %d row(s) (method(s): %s); they get 0 volume.",
+                    max(unlist(as.list(naOnset))), paste(sort(names(naOnset)), collapse = ", ")),
+            call. = FALSE)
   if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
 }
 
-.merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates) {
+.merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates, naOnset) {
   n <- nrow(x)
   AGB <- x$AGB
-  if (anyNA(AGB)) {
-    warning(sprintf("Method '%s': %d NA value(s) in `AGB` set to 0 volume.", m$name, sum(is.na(AGB))),
-            call. = FALSE)
-    AGB[is.na(AGB)] <- 0
-  }
-  onset <- if (is.character(m$onset)) .registry$onset[[m$onset]] else m$onset
+  AGB[is.na(AGB)] <- 0
+  onset <- .resolveMember("onset", m$onset, m)
   has <- onset(x, tables, minMerchAge)
   if (!is.logical(has) || length(has) != n)
     stop(sprintf("Method '%s': the onset rule must return a logical of length %d.", m$name, n),
          call. = FALSE)
   if (anyNA(has)) {
-    warning(sprintf("Method '%s': the onset rule gave NA for %d row(s); they get 0 volume.",
-                    m$name, sum(is.na(has))), call. = FALSE)
+    assign(m$name, sum(is.na(has)), envir = naOnset)
     has[is.na(has)] <- FALSE
   }
-  use <- has & AGB > 0
+  idx <- which(has & AGB > 0)
 
   vol <- stem <- merchStem <- numeric(n)
   low <- logical(n)
-  k <- sum(use)
+  k <- length(idx)
   if (k > 0L) {
-    xs <- data.table::copy(x[use])
-    data.table::set(xs, j = "AGB", value = AGB[use])
+    xs <- .subsetRows(x, idx)
+    data.table::set(xs, j = "AGB", value = AGB[idx])
+    data.table::set(xs, j = ".mvRow", value = seq_len(k))
     if (!is.null(m$chain)) {
-      res <- m$chain(xs, tables)
+      res <- .alignRows(m$chain(xs, tables), k, m)
       .checkChainTable(res, k, c("vol", "lowConfidence", "stem", "merchStem"), m)
       .checkOutput(res$vol, k, "`vol`", m)
       .checkOutput(res$stem, k, "`stem`", m)
       .checkOutput(res$merchStem, k, "`merchStem`", m)
-      vol[use] <- res$vol; stem[use] <- res$stem; merchStem[use] <- res$merchStem
-      low[use] <- .lowFlag(res$lowConfidence, k, m)
+      vol[idx] <- res$vol; stem[idx] <- res$stem; merchStem[idx] <- res$merchStem
+      low[idx] <- .lowFlag(res$lowConfidence, k, m) | .lowFlag(attr(res, "lowConfidence"), k, m)
     } else {
-      fun <- function(s) if (is.character(m$stages[[s]])) .registry[[s]][[m$stages[[s]]]] else m$stages[[s]]
-      st <- fun("stem")(xs, tables)
+      st <- .resolveMember("stem", m$stages$stem, m)(xs, tables)
       .checkOutput(st, k, "stem stage output", m)
-      ms <- fun("merch")(st, xs, tables)
+      ms <- .resolveMember("merch", m$stages$merch, m)(st, xs, tables)
       .checkOutput(ms, k, "merch stage output", m)
-      vres <- fun("volume")(ms, xs, tables)
+      vres <- .alignRows(.resolveMember("volume", m$stages$volume, m)(ms, xs, tables), k, m)
       .checkChainTable(vres, k, c("vol", "lowConfidence"), m)
       .checkOutput(vres$vol, k, "`vol`", m)
-      flags <- .lowFlag(vres$lowConfidence, k, m)
-      flags <- flags | .lowFlag(attr(st, "lowConfidence"), k, m) |
-        .lowFlag(attr(ms, "lowConfidence"), k, m)
-      vol[use] <- vres$vol; stem[use] <- st; merchStem[use] <- ms
-      low[use] <- flags
+      flags <- .lowFlag(vres$lowConfidence, k, m) | .lowFlag(attr(vres, "lowConfidence"), k, m) |
+        .lowFlag(attr(vres$vol, "lowConfidence"), k, m) |
+        .lowFlag(attr(st, "lowConfidence"), k, m) | .lowFlag(attr(ms, "lowConfidence"), k, m)
+      vol[idx] <- vres$vol; stem[idx] <- st; merchStem[idx] <- ms
+      low[idx] <- flags
     }
   }
   out <- data.table::copy(x)
-  out[, `:=`(vol = vol, lowConfidence = low, method = m$name,
-             paramVersion = .paramVersionOf(m, tables))]
-  if (intermediates) out[, `:=`(stem = stem, merchStem = merchStem)]
+  data.table::set(out, j = "vol", value = vol)
+  data.table::set(out, j = "lowConfidence", value = low)
+  data.table::set(out, j = "method", value = rep(m$name, n))
+  data.table::set(out, j = "paramVersion", value = rep(.paramVersionOf(m, tables), n))
+  if (intermediates) {
+    data.table::set(out, j = "stem", value = stem)
+    data.table::set(out, j = "merchStem", value = merchStem)
+  }
   out[]
 }
 
-# A missing flag counts as FALSE; a flag of the wrong length is an error.
+# A missing flag (NULL) counts as FALSE, and so does an NA entry; a flag of the wrong length is an
+# error.
 .lowFlag <- function(f, n, m) {
   if (is.null(f)) return(rep(FALSE, n))
   if (length(f) != n)

@@ -28,6 +28,8 @@ whole-chain function \verb{function(x, tables)} returning a \code{data.table} wi
 \details{
 Shared rules: \code{vol} <= 0 gives 0 for every component; \code{NA} \code{vol} gives \code{NA} with a warning. The
 method is called only for rows with \code{vol} > 0, in input order. A result with the wrong length, or
-with negative or non-finite values, is an error naming the method. A method of direction
+with negative or non-finite values, is an error naming the method. The method receives the rows
+with volume in input order and must return its rows in that order (see the \emph{Row alignment} section
+of \code{\link[=merchVolume]{merchVolume()}}; the hidden \code{.mvRow} guard applies here too). A method of direction
 \code{"toVolume"} is rejected. \code{paramVersion} is filled as for \code{\link[=merchVolume]{merchVolume()}}.
 }

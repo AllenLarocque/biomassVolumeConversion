@@ -22,7 +22,9 @@ registerMerchVolumeStage(
 \item{tables}{Character vector: names of the table sets the stage uses. They are used to fill
 \code{paramVersion} (see \code{\link[=merchVolume]{merchVolume()}}).}
 
-\item{overwrite}{Replace an existing member of the same name? Default \code{FALSE} gives an error.}
+\item{overwrite}{Replace an existing member of the same name? Default \code{FALSE} gives an error;
+code that registers at run time (for example a module's \code{Init}) should pass \code{TRUE} or check
+first, so a second run in one session does not fail.}
 }
 \value{
 \code{name}, invisibly.
@@ -39,5 +41,11 @@ A stage model is a function with a fixed signature per stage:
 \details{
 A \code{stem} or \code{merch} function may attach \code{attr(result, "lowConfidence")}, a logical per row; the
 flags are combined (logical OR) with the \code{lowConfidence} of the volume stage.
-Stage functions are called only for rows that have merchantable volume (onset \code{TRUE}, \code{AGB} > 0).
+Stage functions are called only for rows that have merchantable volume (onset \code{TRUE}, \code{AGB} > 0),
+in input order, and \strong{must return one value per received row, in the received order} (row \code{i}
+of the output corresponds to row \code{i} of \code{x}). A function that merges or sorts by key must restore
+that order; a \code{volume} stage may return its table with the hidden \code{.mvRow} column it received
+to have the order checked and restored (see the \emph{Row alignment} section of \code{\link[=merchVolume]{merchVolume()}}). The
+\code{lowConfidence} attribute may sit on the result of any stage (on the table or on \code{vol} for the
+volume stage); \code{NA} flags count as \code{FALSE}.
 }

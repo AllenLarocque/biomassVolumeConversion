@@ -19,6 +19,6 @@ registerMerchVolumeOnset(name, fun, overwrite = FALSE)
 \description{
 An onset rule decides which rows have any merchantable volume. Signature
 \verb{function(x, tables, minMerchAge)} returning a logical, one value per row. Rows where it is
-\code{FALSE} get volume 0 and the stage functions are not called for them. The built-in rule is
-\code{ageThreshold}: \code{x$age >= minMerchAge & x$age > 0}.
+\code{FALSE} get volume 0 and the stage functions are not called for them; \code{NA} also gives 0, with a
+warning. The built-in rule is \code{ageThreshold}: \code{x$age >= minMerchAge & x$age > 0}.
 }

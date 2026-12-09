@@ -7,7 +7,9 @@
 #'
 #' Shared rules: `vol` <= 0 gives 0 for every component; `NA` `vol` gives `NA` with a warning. The
 #' method is called only for rows with `vol` > 0, in input order. A result with the wrong length, or
-#' with negative or non-finite values, is an error naming the method. A method of direction
+#' with negative or non-finite values, is an error naming the method. The method receives the rows
+#' with volume in input order and must return its rows in that order (see the *Row alignment* section
+#' of [merchVolume()]; the hidden `.mvRow` guard applies here too). A method of direction
 #' `"toVolume"` is rejected. `paramVersion` is filled as for [merchVolume()].
 #'
 #' @param x A `data.table` with `vol` (m3/ha, gross merchantable), `canfi_species`, `juris_id`,
@@ -20,31 +22,33 @@
 #' @export
 standBiomass <- function(x, method = "boudewynForward", tables = NULL) {
   x <- .checkInput(x, c("vol", "canfi_species", "juris_id", "ecozone"))
-  if (!is.function(method) && !(is.list(method) && "chain" %in% names(method)) &&
-      length(method) != 1L)
+  if (!.isSingleMethod(method) && !(is.character(method) && length(method) == 1L))
     stop("`method` must be a single method.", call. = FALSE)
   m <- merchVolumeMethod(method)
   .checkDirection(m, "toBiomass", "standBiomass")
   n <- nrow(x)
   vol <- x$vol
   if (anyNA(vol))
-    warning(sprintf("Method '%s': %d NA value(s) in `vol` give NA biomass.", m$name, sum(is.na(vol))),
-            call. = FALSE)
+    warning(sprintf("%d NA value(s) in `vol` give NA biomass.", sum(is.na(vol))), call. = FALSE)
   cols <- c("AGB", "stem", "merchStem", "bark", "branches", "foliage")
-  res <- stats::setNames(rep(list(numeric(n)), length(cols)), cols)
-  res <- lapply(res, function(v) { v[is.na(vol)] <- NA_real_; v })
-  use <- !is.na(vol) & vol > 0
-  k <- sum(use)
+  res <- lapply(stats::setNames(nm = cols), function(cc) {
+    v <- numeric(n); v[is.na(vol)] <- NA_real_; v
+  })
+  idx <- which(!is.na(vol) & vol > 0)
+  k <- length(idx)
   if (k > 0L) {
-    out <- m$chain(data.table::copy(x[use]), tables)
-    .checkChainTable(out, k, cols, m)
+    xs <- .subsetRows(x, idx)
+    data.table::set(xs, j = ".mvRow", value = seq_len(k))
+    chainOut <- .alignRows(m$chain(xs, tables), k, m)
+    .checkChainTable(chainOut, k, cols, m)
     for (cc in cols) {
-      .checkOutput(out[[cc]], k, sprintf("`%s`", cc), m)
-      res[[cc]][use] <- out[[cc]]
+      .checkOutput(chainOut[[cc]], k, sprintf("`%s`", cc), m)
+      res[[cc]][idx] <- chainOut[[cc]]
     }
   }
   out <- data.table::copy(x)
   for (cc in cols) data.table::set(out, j = cc, value = res[[cc]])
-  out[, `:=`(method = m$name, paramVersion = .paramVersionOf(m, tables))]
+  data.table::set(out, j = "method", value = rep(m$name, n))
+  data.table::set(out, j = "paramVersion", value = rep(.paramVersionOf(m, tables), n))
   out[]
 }

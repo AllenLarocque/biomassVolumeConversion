@@ -42,17 +42,37 @@ These apply around every method. Required columns are checked first. \code{AGB} 
 \code{NA} \code{AGB} gives volume 0 with a warning. The method's onset rule decides which rows have any
 merchantable volume; the rest get 0 and the method's functions are not called for them (the
 onset is applied by \code{merchVolume()} before any method runs, and \code{minMerchAge} reaches only the
-onset rule). A method result with the wrong length, or with negative or non-finite \code{vol}, is an
-error naming the method. Whole-chain functions and stage functions are called with \verb{(x, tables)}
-for the rows that have volume, in input order.
+onset rule). An onset rule that returns \code{NA} for a row gives that row volume 0, with a warning.
+A method result with the wrong length, or with negative or non-finite \code{vol}, is an
+error naming the method. In comparison mode, warnings about the input (\code{NA} \code{AGB}, \code{NA} onset)
+are given once per call, not once per method.
+}
+
+\section{Row alignment}{
+
+The rows that have volume are passed to the method's functions in input order, and \strong{row \code{i} of
+every output must correspond to row \code{i} of the input it received}. A member that merges or sorts
+by key must restore the received order. As a guard, the received table carries a hidden row-id
+column \code{.mvRow}; when a whole-chain function (or a volume stage) returns a table that still has
+a \code{.mvRow} column, \code{merchVolume()} checks it and reorders the rows by it. Without that column,
+position is trusted. \code{.mvRow} is never returned to the caller.
+}
+
+\section{Stage and chain signatures}{
+
+Stage functions are \code{stem(x, tables)}, \code{merch(stem, x, tables)} and
+\code{volume(merchStem, x, tables)}; a whole-chain function is \code{chain(x, tables)}. The \code{stem} and
+\code{merch} outputs and the \code{lowConfidence} of the other stages are combined as described in
+\code{\link[=registerMerchVolumeStage]{registerMerchVolumeStage()}}. Per-row flags that are \code{NA} count as \code{FALSE}.
 }
 
 \section{paramVersion}{
 
 A method declares the table sets it uses (\verb{tables = <names>}, on the method or on its registered
-stages). \code{paramVersion} is taken from \code{attr(tables, "paramVersion")[[set]]} for those sets (several
-distinct values are joined with \code{"; "}), and is \code{NA_character_} when \code{tables} has no such
-attribute or the method declares no sets. Loading tables and setting the attribute is not part
-of this package skeleton.
+stages). \code{paramVersion} is built from \code{attr(tables, "paramVersion")}, a named list or named
+character vector with one version per table set: the declared sets that are present (matched by
+name) and not \code{NA} are joined with \code{";"} in declared order. It is \code{NA_character_} when \code{tables}
+has no such attribute, the method declares no sets, or none of the declared sets has a version.
+Loading tables and setting the attribute is not part of this package skeleton.
 }
 
