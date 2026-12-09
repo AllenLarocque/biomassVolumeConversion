@@ -50,6 +50,15 @@
   data.table::as.data.table(tbl[match(kx, kt), cols, drop = FALSE])
 }
 
+# Evaluates `expr` (in the caller's frame: assignments there take effect) and re-raises any error
+# with the member, table set and key in front, so a failure in CBMutils names the key.
+.withKey <- function(member, set, key, expr) {
+  tryCatch(expr, error = function(e)
+    stop(sprintf("%s (table set '%s', key canfi_species/juris_id/ecozone %s): %s", member, set, key,
+                 conditionMessage(e)), call. = FALSE))
+  invisible()
+}
+
 # CBMutils::boudewynParamsM3() for each key of `x`; collects every key that fails before stopping.
 .paramsByKey <- function(x, tb, member, set) {
   g <- .keyGroups(x)
@@ -228,7 +237,7 @@ eq1InverseOn <- function(set = "nfi_current") {
     volOut <- stemOut <- merchOut <- numeric(n)
     lowOut <- logical(n)
     nUnresolved <- 0L
-    for (gi in seq_along(pk$groups)) {
+    for (gi in seq_along(pk$groups)) .withKey(sprintf("Method '%s'", name), set, names(pk$groups)[gi], {
       idx <- pk$groups[[gi]]
       params <- pk$params[[gi]]
       B <- x$AGB[idx]
@@ -255,7 +264,7 @@ eq1InverseOn <- function(set = "nfi_current") {
       parts <- .forwardParts(volOut[idx], params)
       stemOut[idx] <- parts$b_m + parts$b_n + parts$b_s
       merchOut[idx] <- parts$b_m
-    }
+    })
     if (nUnresolved > 0)
       warning(sprintf("%s: %d row(s) with missing or unreachable biomass; volume set to 0 and flagged low confidence.",
                       name, nUnresolved), call. = FALSE)
@@ -274,7 +283,7 @@ eq1InverseOn <- function(set = "nfi_current") {
     n <- nrow(x)
     res <- lapply(stats::setNames(nm = c("AGB", "stem", "merchStem", "bark", "branches", "foliage")),
                   function(i) numeric(n))
-    for (gi in seq_along(pk$groups)) {
+    for (gi in seq_along(pk$groups)) .withKey(sprintf("Method '%s'", name), set, names(pk$groups)[gi], {
       idx <- pk$groups[[gi]]
       pt <- .forwardParts(x$vol[idx], pk$params[[gi]])
       stem <- pt$b_m + pt$b_n + pt$b_s
@@ -286,7 +295,7 @@ eq1InverseOn <- function(set = "nfi_current") {
       res$bark[idx] <- rest * pt$pbark / other
       res$branches[idx] <- rest * pt$pbranches / other
       res$foliage[idx] <- rest * pt$pfol / other
-    }
+    })
     data.table::as.data.table(res)
   }
 }

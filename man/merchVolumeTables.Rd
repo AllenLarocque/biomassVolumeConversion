@@ -49,5 +49,13 @@ All tables are normalised to the current set's column names: \code{canfi_spec} b
 genera become the current genus codes (\code{PICE}, ...), and Table 3 gets a \code{genus} column from the
 species code. \code{tableMerch} gets \code{minAge = 0} (the onset rule handles age).
 
+The 2007 Table 7 gives its proportions to 3 digits, so many of its sets of four proportions
+(\code{p_sw_low}, \code{p_sb_low}, \code{p_br_low}, \code{p_fl_low}, and the same for \verb{_high}) sum to 1 +/- 0.001 or
+a little more, which \code{\link[CBMutils:biomProp]{CBMutils::biomProp()}} refuses. On load, each set that sums to within 0.01
+of 1 is divided by its sum; sets further off are kept as they are, so the conversion stops on
+those keys with an error naming them. \code{attr(tables$nfi_2007, "rescaled")} records the number of
+table rows and of proportion sets rescaled and the largest adjustment (\verb{|sum - 1|}). The
+recorded SHA-256 is still that of the downloaded file.
+
 Table sets a method declares that are not one of these three are left to the caller.
 }

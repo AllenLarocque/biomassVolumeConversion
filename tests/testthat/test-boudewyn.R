@@ -31,11 +31,10 @@ test_that("white spruce BC 9 at age 100 reproduces the scratch volumes", {
              "boudewynInverse")
   expectNear(merchVolume(x, "boudewynSplit", tables = tb)$vol, c(1.0, 27.0, 109.2, 321.6), 0.05,
              "boudewynSplit")
-  # The scratch hybrid inverted stemwood on a 0.1 m3/ha volume grid and took the first grid point at
-  # or above the crossing (1.0, 108.4, 311.1 with that method); the exact roots are 0.953, 108.344,
-  # 311.039. Hence 0.1 here rather than 0.05.
-  expectNear(merchVolume(x[c(1, 3, 4)], "boudewynHybrid", tables = tb)$vol, c(1.0, 108.4, 311.0), 0.1,
-             "boudewynHybrid")
+  # Exact roots. The scratch's 1.0 / 108.4 / 311.0 came from a 0.1 m3/ha volume grid (first grid
+  # point at or above the crossing); ruled 2026-12-08 to pin the exact roots instead.
+  expectNear(merchVolume(x[c(1, 3, 4)], "boudewynHybrid", tables = tb)$vol, c(0.953, 108.344, 311.039),
+             0.005, "boudewynHybrid")
 })
 
 test_that("the hybrid's 60 t/ha volume lies between the volumes of b_m and b_mMax", {
@@ -82,7 +81,6 @@ test_that("mixed keys in unsorted input: each row converted with its own key, in
                               juris_id = "BC", ecozone = 9L, AGB = round(runif(24, 5, 250), 1),
                               age = sample(c(10L, 50L, 120L), 24, TRUE))
   for (m in toVolume) {
-    if (m == "boudewynInverse2007") x <- x[canfi_species != 1201L]   # see the next test
     out <- merchVolume(x, m, tables = tb)
     one <- numeric(nrow(x))
     for (sp in unique(x$canfi_species)) {
@@ -94,16 +92,46 @@ test_that("mixed keys in unsorted input: each row converted with its own key, in
   }
 })
 
-test_that("known limit: 2007 Table 7 rows whose rounded proportions sum to 1.001 stop CBMutils", {
-  # CBMutils::biomProp() requires the four Table 7 proportions to sum to 1 within 0.001; 355 of the
-  # 893 rows of the 2007 printed Table 7 (aspen BC 9 among them) miss that by rounding. Until that is
-  # settled (CBMutils tolerance or a loader rescale), the 2007 members stop on those keys.
+test_that("2007 Table 7 proportion sets within 0.01 of 1 are rescaled on load; others stop naming the key", {
   tb <- fixtureTables()
-  expect_error(merchVolume(bc9(1201, AGB = 70), "boudewynInverse2007", tables = tb), "sum to 1")
-  # forward: only below vol_min (1 m3/ha here), where the Table 7 proportions are used
+  # 2007 Table 7 as printed: aspen BC 9 sums to 1.001 in both sets, lodgepole pine in its high set;
+  # rescaled, so aspen now converts
+  rec <- attr(tb$nfi_2007, "rescaled")
+  expect_identical(rec$rows, 2L)
+  expect_identical(rec$sets, 3L)
+  expect_equal(rec$maxAdjustment, 0.001, tolerance = 1e-9)
+  a7 <- tb$nfi_2007$table7[canfi_species == 1201L]
+  expect_equal(a7[, p_sw_low + p_sb_low + p_br_low + p_fl_low], 1, tolerance = 1e-12)
+  expect_equal(a7$p_sw_low, 0.647 / 1.001)
+  expect_true(merchVolume(bc9(1201, AGB = 70), "boudewynInverse2007", tables = tb)$vol > 0)
   s <- data.table::data.table(vol = c(0.5, 50), canfi_species = 1201L, juris_id = "BC", ecozone = 9L)
-  expect_error(standBiomass(s, "boudewynForward2007", tables = tb), "sum to 1")
-  expect_no_error(standBiomass(s[2], "boudewynForward2007", tables = tb))
+  expect_no_error(standBiomass(s, "boudewynForward2007", tables = tb))
+
+  # a row summing to 1.0006 (white spruce low set edited), and one 0.02 off (black spruce low set)
+  lines <- fixtureCsv[["appendix2_table7_v2.csv"]]
+  lines <- sub("^BC,9,105,8,525,0.433,0.06,0.321,0.186,", "BC,9,105,8,525,0.433,0.06,0.321,0.1866,", lines)
+  lines <- sub("^BC,9,101,2,380,0.553,0.148,0.115,0.184,", "BC,9,101,2,380,0.553,0.148,0.115,0.204,", lines)
+  expect_length(grep("0.1866|0.204,", lines), 2L)
+  d <- fixtureDir()
+  writeLines(lines, file.path(d, "appendix2_table7_v2.csv"))
+  src <- biomassVolumeConversion:::.tableSources
+  tb2 <- biomassVolumeConversion:::.readTableSets(
+    list(nfi_2007 = stats::setNames(file.path(d, src$nfi_2007), names(src$nfi_2007))))
+  rec2 <- attr(tb2$nfi_2007, "rescaled")
+  expect_identical(rec2$rows, 3L)               # pine, aspen and white spruce; black spruce kept
+  expect_equal(rec2$maxAdjustment, 0.001, tolerance = 1e-9)
+  w7 <- tb2$nfi_2007$table7[canfi_species == 105L]
+  expect_equal(w7$p_fl_low, 0.1866 / 1.0006)
+  expect_equal(w7[, p_sw_low + p_sb_low + p_br_low + p_fl_low], 1, tolerance = 1e-12)
+  b7 <- tb2$nfi_2007$table7[canfi_species == 101L]
+  expect_equal(b7$p_fl_low, 0.204)             # unchanged
+  expect_identical(tb2$versions[file == "appendix2_table7_v2.csv", sha256],
+                   digest::digest(file = file.path(d, "appendix2_table7_v2.csv"), algo = "sha256"))
+  expect_true(merchVolume(bc9(105, AGB = 70), "boudewynInverse2007", tables = tb2)$vol > 0)
+  expect_error(merchVolume(bc9(101, AGB = 70), "boudewynInverse2007", tables = tb2),
+               "boudewynInverse2007.*101/BC/9.*sum to 1")
+  s1 <- data.table::data.table(vol = 0.5, canfi_species = 101L, juris_id = "BC", ecozone = 9L)
+  expect_error(standBiomass(s1, "boudewynForward2007", tables = tb2), "boudewynForward2007.*101/BC/9")
 })
 
 test_that("Review Focus 1: minMerchAge = 0 with age-0 rows holding biomass gives 0 without error", {

@@ -24,10 +24,14 @@
                   `7` = "THUJ", `8` = "GENC", `9` = "POPU", `10` = "BETU", `11` = "ACER",
                   `12` = "GENH", `13` = "GENH")
 # Genus of a CanFI species code (canfi_species %/% 100), as the current NFI Table 3 names them.
+# Codes the current Table 3 gives two genera (19, 29, 39) or none (40, 45, 50, 55) are left out:
+# their genus is NA and the Table 5 lookup stops on them with an error naming the key.
 .genusOfSpecies <- c(`1` = "PICE", `2` = "PINU", `3` = "ABIE", `4` = "TSUG", `5` = "PSEU",
                      `6` = "LARI", `7` = "THUJ", `8` = "JUNI", `9` = "TAXU", `10` = "CHAM",
                      `11` = "GENC", `12` = "POPU", `13` = "BETU", `14` = "ACER", `15` = "GENH",
-                     `18` = "ALNU", `35` = "SALI")
+                     `16` = "CARY", `17` = "JUGL", `18` = "ALNU", `20` = "FAGU", `21` = "QUER",
+                     `22` = "ULMU", `26` = "SASS", `27` = "PLAT", `28` = "PRUN", `30` = "TILI",
+                     `33` = "ARBU", `34` = "FRAX", `35` = "SALI")
 
 #' Load the parameter tables of the registered methods
 #'
@@ -48,6 +52,14 @@
 #' `juris_id`, `ecozone` and `canfi_species`, Newfoundland's `NF` becomes `NL`, numeric Table 5
 #' genera become the current genus codes (`PICE`, ...), and Table 3 gets a `genus` column from the
 #' species code. `tableMerch` gets `minAge = 0` (the onset rule handles age).
+#'
+#' The 2007 Table 7 gives its proportions to 3 digits, so many of its sets of four proportions
+#' (`p_sw_low`, `p_sb_low`, `p_br_low`, `p_fl_low`, and the same for `_high`) sum to 1 +/- 0.001 or
+#' a little more, which [CBMutils::biomProp()] refuses. On load, each set that sums to within 0.01
+#' of 1 is divided by its sum; sets further off are kept as they are, so the conversion stops on
+#' those keys with an error naming them. `attr(tables$nfi_2007, "rescaled")` records the number of
+#' table rows and of proportion sets rescaled and the largest adjustment (`|sum - 1|`). The
+#' recorded SHA-256 is still that of the downloaded file.
 #'
 #' Table sets a method declares that are not one of these three are left to the caller.
 #'
@@ -96,7 +108,12 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
   for (set in intersect(names(.tableSources), names(paths))) {
     files <- paths[[set]]
     tabs <- lapply(stats::setNames(nm = names(files)), function(t) .readTableFile(set, t, files[[t]]))
+    if (set == "nfi_2007") {
+      rs <- .rescale2007Table7(tabs$table7)
+      tabs$table7 <- rs$table
+    }
     out[[set]] <- if (set == "tableMerch") tabs[[1]] else tabs
+    if (set == "nfi_2007") attr(out[[set]], "rescaled") <- rs$record
     versions[[set]] <- data.table::data.table(
       set = set, file = basename(unname(files)),
       sha256 = vapply(unname(files), function(f) digest::digest(file = f, algo = "sha256"), ""))
@@ -152,6 +169,33 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
   if ("canfi_species" %in% names(dt)) dt[, canfi_species := as.integer(canfi_species)]
   if (set == "tableMerch") dt[, minAge := 0]
   dt[]
+}
+
+# The 2007 printed Table 7 gives each set of four proportions (stemwood, bark, branches, foliage;
+# `_low` and `_high`) to 3 digits, so many sum to 1 +/- 0.001 or a little more, which
+# CBMutils::biomProp() refuses (it allows 0.001). Sets within 0.01 of 1 are divided by their sum;
+# sets further off are kept, so biomProp() stops on them. Returns the table and a record:
+# `rows` (table rows with at least one set rescaled), `sets` (proportion sets rescaled) and
+# `maxAdjustment` (largest |sum - 1| among them).
+.rescale2007Table7 <- function(t7) {
+  t7 <- data.table::copy(t7)
+  nSets <- 0L; maxAdj <- 0; touched <- logical(nrow(t7))
+  for (side in c("low", "high")) {
+    cols <- paste0(c("p_sw_", "p_sb_", "p_br_", "p_fl_"), side)
+    if (!all(cols %in% names(t7))) next
+    m <- as.matrix(t7[, cols, with = FALSE])
+    tot <- rowSums(m)
+    dev <- abs(tot - 1)
+    fix <- which(!is.na(tot) & dev > 1e-9 & dev <= 0.01)   # 1e-9: floating-point noise is not a rescale
+    if (length(fix)) {
+      m[fix, ] <- m[fix, , drop = FALSE] / tot[fix]
+      for (j in seq_along(cols)) data.table::set(t7, j = cols[j], value = m[, j])
+      nSets <- nSets + length(fix)
+      maxAdj <- max(maxAdj, dev[fix])
+      touched[fix] <- TRUE
+    }
+  }
+  list(table = t7, record = list(rows = sum(touched), sets = nSets, maxAdjustment = maxAdj))
 }
 
 #' Parameter version of a table set
