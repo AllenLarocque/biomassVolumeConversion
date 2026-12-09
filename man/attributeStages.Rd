@@ -28,8 +28,9 @@ attributeStages(
 A \code{data.table} with three rows per row of \code{x}, in input order and in swap order: \code{row}
 (row number in \code{x}), \code{AGB}, \code{age}, \code{canfi_species}, \code{juris_id}, \code{ecozone}, \code{step} (\code{"stem"},
 \code{"merch"}, \code{"volume"}), \code{volBefore} and \code{volAfter} (m3/ha, before and after the swap), \code{ratio}
-(\code{volAfter / volBefore}), \code{total} (volume of \code{to} / volume of \code{from}) and \code{note} (\code{NA}, or why a
-ratio is \code{NA} or the row has no volume).
+(\code{volAfter / volBefore}), \code{total} (volume of \code{to} / volume of \code{from}), \code{lowConfidence} (per row
+of \code{x}: \code{TRUE} when either method or any stage evaluated in a mixed step flagged it) and \code{note}
+(\code{NA}, or why a ratio is \code{NA} or the row has no volume).
 }
 \description{
 Swaps the stages of \code{from} for those of \code{to} one at a time and reports, per row of \code{x}, the
@@ -43,9 +44,28 @@ stemwood) and \code{volume} (merchantable volume from merchantable stemwood). A 
 provides them directly. A whole-chain method provides them only when its chain carries stage
 models: \code{boudewynInverse} and \code{boudewynInverse2007}, whose \code{merch} and \code{volume} stages are the
 inverses of equations 2-3 (\code{eq23Inverse}) and 1 (\code{eq1Inverse}) on their own table set
-(\code{"nfi_current"} and \code{"nfi_2007"}). Its \code{stem} (and, while its own \code{merch} stage is kept, its
-merchantable stemwood) are the \code{stem} and \code{merchStem} the chain reports: the forward chain at the
-solved volume. Any other whole-chain method, as \code{from} or as \code{to}, is an error.
+(\code{"nfi_current"} and \code{"nfi_2007"}). Its stem stage is the chain itself: its stemwood and
+merchantable stemwood are the \code{stem} and \code{merchStem} the chain reports (the forward chain at the
+solved volume). Any other whole-chain method, as \code{from} or as \code{to}, is an error.
+}
+
+\section{Unchanged stages are not re-solved}{
+
+Each method is run once, and its stage outputs are kept as they were passed downstream (with
+their attributes). A step evaluates a stage model only where its input differs from that
+model's input in one of the two runs. Where the stage model is the same on both sides
+(recognised by its identity, e.g. \code{eq23Inverse} on \code{"nfi_current"}, whichever method carries
+it), the step reuses the output already computed, so its ratio is exactly 1. Attributing a method
+to itself gives ratio 1 at every step.
+
+This matters where equations 2-3 have several roots (the ambiguous range of the Boudewyn
+inverse, e.g. white spruce BC 9 near 55-65 t/ha). A whole-chain inverse picks its root by
+blending on \code{AGB}. The \code{eq23Inverse} stage, applied to stemwood that comes from the other method,
+blends on the position of that stemwood in the dip instead, and flags the row low confidence. So
+a mixed step that re-solves equations 2-3 (for example the forward stem step from
+\code{boudewynInverse} to \code{boudewynSplit}, which is \code{boudewynHybrid}) carries both the change of
+stemwood and the change of root choice. Steps where the eq. 2-3 model is unchanged keep the
+chain's own root.
 }
 
 \section{Order}{
@@ -63,14 +83,16 @@ ratios for the same total.
 \section{Zero volumes}{
 
 A ratio is after / before. When both are 0 the ratio is 1; when the before volume is 0 and the
-after volume is not, the ratio is \code{NA} and \code{note} says so (\code{total} follows the same rule).
-Rows without merchantable volume (onset rule \code{FALSE} or \code{NA}, or \code{AGB} <= 0 or \code{NA}) have every
-volume 0, so every ratio and \code{total} is 1, with a note. The product of the ratios equals \code{total}
-whenever no ratio is \code{NA}; it can differ only when an intermediate volume is 0 while the end
-volumes are not.
+after volume is not, the ratio is \code{NA} and \code{note} says so. \code{total} follows the same rule but is
+computed from the end volumes only. Rows without merchantable volume (onset rule \code{FALSE} or \code{NA},
+or \code{AGB} <= 0 or \code{NA}) have every volume 0, so every ratio and \code{total} is 1, with a note. The
+product of the ratios equals \code{total} whenever no ratio is \code{NA}. Any step from 0 to a positive
+volume makes the product \code{NA}, while \code{total} may still be defined (for example volumes 0, 80, 0,
+0 give ratios \code{NA}, 0, 1 and \code{total} 1).
 
-\code{from} and \code{to} must use the same onset rule (the same registered name or the same function),
-so that the same rows have volume at every step.
+\code{from} and \code{to} must use the same onset rule (the same function, whether given by registered name
+or directly), so that the same rows have volume at every step. Warnings about the input (\code{NA}
+\code{AGB}, \code{NA} onset) are given once.
 }
 
 \examples{

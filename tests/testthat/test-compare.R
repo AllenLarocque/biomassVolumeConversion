@@ -43,7 +43,7 @@ test_that("an extra method's error is a warning naming method and keys, with NA 
   expect_equal(second$lowConfidence[!bad], alone$lowConfidence)
   expect_equal(unique(second$paramVersion), unique(alone$paramVersion))
   # the input columns and their order are kept
-  expect_equal(second[, names(x), with = FALSE], x)
+  expect_equal(second[, names(x), with = FALSE], x, ignore_attr = "failures")
 })
 
 test_that("an extra method failing on every key gives an all-NA block and one warning", {
@@ -68,21 +68,91 @@ test_that("warnings of an extra method that succeeds are given once", {
   expect_identical(ws, "toy warning")
 })
 
-test_that("an extra method that fails for one key keeps the warnings of the keys that succeed", {
+test_that("an extra method that fails for one key gives the warnings of the other keys once, with counts", {
   rm <- registerToys(); on.exit(rm(), add = TRUE)
   f <- function(x, tables) {
     if (any(x$canfi_species == 204L)) stop("no parameters for 204")
-    warning("from 101")
+    warning("from an ok key")
     data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
   }
   attr(f, "label") <- "picky"
+  x <- rbind(toyData(), data.table::data.table(AGB = 30, age = 50L, canfi_species = 304L,
+                                                juris_id = "BC", ecozone = 9L))
   ws <- character()
-  out <- withCallingHandlers(merchVolume(toyData(), list("toySplit", f)),
+  out <- withCallingHandlers(merchVolume(x, list("toySplit", f)),
                              warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_equal(sum(ws == "from 101"), 1L)
-  expect_true(any(grepl("picky.*204/BC/9.*no parameters for 204", ws)))
+  expect_identical(ws[1], "from an ok key (given for 2 keys)")
+  expect_length(ws, 2L)
+  expect_match(ws[2], "picky' failed for 1 of 3 keys: no parameters for 204 Key\\(s\\).*204/BC/9")
   p <- out[method == "picky"]
-  expect_equal(p$vol, c(100, 0, NA, NA, 0))
+  expect_equal(p$vol, c(100, 0, NA, NA, 0, 30))
+  fl <- attr(out, "failures")
+  expect_equal(fl$method, "picky")
+  expect_equal(fl$key, "204/BC/9")
+  expect_match(fl$error, "no parameters for 204")
+})
+
+test_that("a failure warning lists at most 10 keys, and the classed condition and attribute hold all", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- data.table::data.table(AGB = 50, age = 50L, canfi_species = 101L:113L, juris_id = "BC",
+                              ecozone = 9L)
+  f <- function(x, tables) {
+    if (any(x$canfi_species != 101L)) stop("no parameters")
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }
+  attr(f, "label") <- "sparse"
+  cond <- NULL
+  out <- withCallingHandlers(merchVolume(x, list("toySplit", f)),
+                             mvMethodFailure = function(w) { cond <<- w; invokeRestart("muffleWarning") })
+  msg <- conditionMessage(cond)
+  expect_match(msg, "^Method 'sparse' failed for 12 of 13 keys: no parameters")
+  expect_match(msg, "111/BC/9 \\.\\.\\. and 2 more")
+  expect_false(grepl("112/BC/9", msg, fixed = TRUE))
+  expect_lt(nchar(msg), 1000)
+  expect_equal(cond$method, "sparse")
+  expect_equal(cond$keys, paste0(102:113, "/BC/9"))
+  expect_equal(cond$error, rep("no parameters", 12))
+  expect_equal(nrow(attr(out, "failures")), 12L)
+  expect_equal(out[method == "sparse"]$vol, c(50, rep(NA, 12)))
+})
+
+test_that("a single-key call and a non-key error fail for all keys, keeping extra columns", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData()[3]
+  x[, plot := "p1"]
+  expect_warning(out <- merchVolume(x, c("toySplit", "toyNegative")), "failed for all 1 key\\(s\\)")
+  expect_true(is.na(out[method == "toyNegative"]$vol))
+  expect_equal(out[method == "toyNegative"]$plot, "p1")
+  x <- toyData(); x[, plot := paste0("p", 1:5)]
+  expect_warning(out <- merchVolume(x, c("toySplit", "toyNegative")),
+                 "toyNegative' failed for all 2 key\\(s\\): Method 'toyNegative'.*negative")
+  b <- out[method == "toyNegative"]
+  expect_true(all(is.na(b$vol)))
+  expect_equal(b$plot, paste0("p", 1:5))
+  expect_equal(b$AGB, x$AGB)
+  expect_equal(nrow(attr(out, "failures")), 2L)
+})
+
+test_that("a whole-call error that no single key reproduces keeps the rows and names the error", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  f <- function(x, tables) {
+    if (length(unique(x$canfi_species)) > 1L) stop("mixed keys refused")
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }
+  attr(f, "label") <- "oneKeyOnly"
+  expect_warning(out <- merchVolume(toyData(), list("toySplit", f)),
+                 "oneKeyOnly' failed on the whole call, but no single key failed.*mixed keys refused")
+  expect_equal(out[method == "oneKeyOnly"]$vol, c(100, 0, 40, 0, 0))
+  fl <- attr(out, "failures")
+  expect_true(is.na(fl$key))
+  expect_match(fl$error, "mixed keys refused")
+  # an error on empty input: no keys to retry
+  m <- merchVolumeMethod("toyChain")
+  m$onset <- function(x, tables, minMerchAge) if (nrow(x) == 0L) stop("empty input") else x$age > 15
+  m$name <- "emptyFails"
+  expect_warning(out <- merchVolume(toyData()[0], list("toySplit", m)), "emptyFails.*empty input")
+  expect_equal(nrow(out), 0L)
+  expect_match(attr(out, "failures")$error, "empty input")
 })
 
 test_that("comparison mode refuses duplicate method names, naming them", {
@@ -220,4 +290,88 @@ test_that("whole-chain methods without stage models, different onsets and wrong 
   expect_error(attributeStages(toyData(), "toySplit", "toyForward"), "toBiomass")
   expect_error(attributeStages(toyData(), c("toySplit", "toyChain"), "toySplit"), "single")
   expect_error(attributeStages(toyData(), "toySplit", "toySplit", order = "sideways"))
+})
+
+test_that("a method attributed to itself gives ratio exactly 1 at every step, across the ambiguous range", {
+  tb <- fixtureTables()
+  x <- bc9(105, AGB = c(10, seq(55, 70, by = 0.25), 61, 100, 200), age = 80L)
+  for (m in c("boudewynSplit", "boudewynHybrid", "boudewynInverse", "boudewynInverse2007"))
+    for (ord in c("forward", "reverse")) {
+      a <- attributeStages(x, m, m, tables = tb, order = ord)
+      expect_true(all(a$ratio == 1), info = paste(m, ord))
+      expect_true(all(a$total == 1), info = paste(m, ord))
+    }
+})
+
+test_that("inverse vs hybrid at 61 t/ha: the shared eq. 2-3 and eq. 1 stages give ratio exactly 1", {
+  tb <- fixtureTables()
+  x <- bc9(105, AGB = c(59.75, 60, 61, 65), age = 80L)
+  A <- merchVolume(x, "boudewynInverse", tables = tb)$vol
+  H <- merchVolume(x, "boudewynHybrid", tables = tb)$vol
+  for (ord in c("forward", "reverse")) {
+    a <- attributeStages(x, "boudewynInverse", "boudewynHybrid", tables = tb, order = ord)
+    expect_true(all(a[step != "stem"]$ratio == 1), info = ord)
+    expect_equal(a[step == "stem"]$ratio, H / A, info = ord)
+    b <- attributeStages(x, "boudewynHybrid", "boudewynInverse", tables = tb, order = ord)
+    expect_true(all(b[step != "stem"]$ratio == 1), info = ord)
+    expect_equal(b[step == "stem"]$ratio, A / H, info = ord)
+  }
+})
+
+test_that("mixed steps pass stage outputs downstream with their attributes", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  scaled <- function(f, s) function(stem, x, tables) structure(f * stem, scale = s)
+  volOf <- function(f) function(merchStem, x, tables) {
+    sc <- attr(merchStem, "scale")
+    if (is.null(sc)) stop("merch output lost its attribute")
+    data.table::data.table(vol = f * as.numeric(merchStem) * sc, lowConfidence = FALSE)
+  }
+  from <- list(stages = list(stem = "toyStem", merch = scaled(0.8, 2), volume = volOf(1)), name = "f")
+  to <- list(stages = list(stem = function(x, tables) 0.25 * x$AGB, merch = scaled(0.5, 3),
+                           volume = volOf(2)), name = "t")
+  x <- toyData()[1]   # AGB 100: from 50 -> 40 -> 80; to 25 -> 12.5 -> 75
+  a <- attributeStages(x, from, to)
+  expect_equal(a$volAfter, c(40, 37.5, 75))
+  expect_equal(a$ratio, c(0.5, 0.9375, 2))
+  a <- attributeStages(x, from, to, order = "reverse")
+  expect_equal(a$volAfter, c(160, 150, 75))
+  expect_equal(prod(a$ratio), a$total[1])
+})
+
+test_that("a step from 0 to a positive volume makes the product NA while total is defined", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  registerMerchVolumeStage("merch", "toyZero", function(stem, x, tables) 0 * stem)
+  registerMerchVolumeStage("volume", "toyVZero", function(merchStem, x, tables)
+    data.table::data.table(vol = 0 * merchStem, lowConfidence = FALSE))
+  on.exit({ unregisterMerchVolumeMember("merch", "toyZero")
+            unregisterMerchVolumeMember("volume", "toyVZero") }, add = TRUE)
+  from <- list(stages = list(stem = "toyStem", merch = "toyMerch", volume = "toyVZero"), name = "f")
+  to <- list(stages = list(stem = "toyStem", merch = "toyZero", volume = "toyVolume"), name = "t")
+  a <- attributeStages(toyData()[1], from, to, order = "reverse")
+  expect_equal(c(a$volBefore, a$volAfter[3]), c(0, 80, 0, 0))
+  expect_equal(a$ratio, c(NA, 0, 1))
+  expect_equal(a$total, rep(1, 3))
+  expect_true(is.na(prod(a$ratio)))
+})
+
+test_that("attributeStages: onset compared after resolving, input warnings once, lowConfidence per row", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  m <- merchVolumeMethod("toySplit")
+  m$onset <- merchVolumeOnsets()[["ageThreshold"]]
+  m$name <- "sameOnsetAsFunction"
+  expect_error(attributeStages(toyData(), "toySplit", m), NA)
+  x <- toyData(); x$AGB[2] <- NA; x$age[3] <- NA
+  ws <- character()
+  withCallingHandlers(attributeStages(x, "toySplit", "toySplit"),
+                      warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
+  expect_length(ws, 2L)
+  expect_match(ws[1], "AGB")
+  expect_match(ws[2], "onset")
+  tb <- fixtureTables()
+  x <- bc9(105, AGB = c(59.75, 100), age = 80L)
+  a <- attributeStages(x, "boudewynInverse", "boudewynSplit", tables = tb)
+  lowH <- merchVolume(x, "boudewynHybrid", tables = tb)$lowConfidence
+  expect_true(all(a[row == 1]$lowConfidence))   # the mixed step's eq. 2-3 root is blended
+  expect_equal(a[step == "stem"]$lowConfidence, lowH | merchVolume(x, "boudewynInverse", tables = tb)$lowConfidence |
+                 merchVolume(x, "boudewynSplit", tables = tb)$lowConfidence)
 })

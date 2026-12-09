@@ -21,12 +21,20 @@
 #' "label")`) or `name`.
 #'
 #' An error from the **first** method stops the call. An error from any later method becomes a
-#' warning: the method is re-run key by key (`canfi_species`, `juris_id`, `ecozone`), the warning
-#' names the method, the keys that failed and the first error, and every row of those keys gets
-#' `NA` `vol` (and `NA` `lowConfidence`, `stem` and `merchStem`), including rows that would
-#' otherwise get 0 from the onset rule. The rows of the other keys convert as in a call on their
-#' own. Warnings raised by a later method during a call that then fails are dropped; those of the
-#' key-by-key re-run are kept.
+#' warning, and the method is re-run key by key (`canfi_species`, `juris_id`, `ecozone`):
+#' * Every row of a key that fails gets `NA` `vol` (and `NA` `lowConfidence`, `stem` and
+#'   `merchStem`), including rows that would otherwise get 0 from the onset rule. The rows of the
+#'   other keys convert as in a call on their own.
+#' * The warning (class `"mvMethodFailure"`, with fields `method`, `keys` and `error`, one error
+#'   message per key) leads with the first error, then names at most 10 keys and how many more;
+#'   when every key fails it says "failed for all N keys".
+#' * The full list is `attr(result, "failures")`: a `data.table` with `method`, `key` and `error`,
+#'   one row per failing key (the attribute is absent when nothing failed).
+#' * If no single key fails (the method fails only on the whole call, or `x` has no rows), the rows
+#'   are kept as converted key by key, and the warning names the method and the whole-call error;
+#'   `failures` then has one row with `key` `NA`.
+#' * Warnings raised during a whole call that then fails are dropped. Those of the key-by-key
+#'   re-run are given once per distinct message, with the number of keys that gave it.
 #'
 #' @section Row alignment:
 #' The column name `.mvRow` is reserved: an `x` that has one is an error.
@@ -81,32 +89,29 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
     warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
   blocks <- vector("list", length(methods))
   naOnset <- integer(length(methods))
+  failures <- list()
   for (i in seq_along(methods)) {
     r <- if (i == 1L) .merchVolumeOne(methods[[i]], x, tables, minMerchAge, intermediates)
     else .merchVolumeExtra(methods[[i]], x, tables, minMerchAge, intermediates)
     blocks[[i]] <- r$block
     naOnset[i] <- r$naOnset
+    if (!is.null(r$failures)) failures[[length(failures) + 1L]] <- r$failures
   }
   if (any(naOnset > 0L))
     warning(sprintf("The onset rule gave NA for up to %d row(s) (method(s): %s); they get 0 volume.",
                     max(naOnset),
                     paste0("'", unique(vapply(methods[naOnset > 0L], function(m) m$name, "")), "'",
                            collapse = ", ")), call. = FALSE)
-  if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
+  out <- if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
+  if (length(failures)) data.table::setattr(out, "failures", data.table::rbindlist(failures))
+  out
 }
 
 .merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates) {
   n <- nrow(x)
-  AGB <- x$AGB
-  AGB[is.na(AGB)] <- 0
-  onset <- .resolveMember("onset", m$onset, m)
-  has <- onset(x, tables, minMerchAge)
-  if (!is.logical(has) || length(has) != n)
-    stop(sprintf("Method '%s': the onset rule must return a logical of length %d.", m$name, n),
-         call. = FALSE)
-  nNA <- sum(is.na(has))
-  has[is.na(has)] <- FALSE
-  idx <- which(has & AGB > 0)
+  on <- .onsetRows(m, x, tables, minMerchAge)
+  idx <- on$idx
+  nNA <- on$nNA
 
   vol <- stem <- merchStem <- numeric(n)
   low <- logical(n)
@@ -114,28 +119,9 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
   if (k > 0L) {
     xs <- .subsetRows(x, idx)
     data.table::set(xs, j = ".mvRow", value = seq_len(k))
-    if (!is.null(m$chain)) {
-      res <- .alignRows(m$chain(xs, tables), k, m)
-      .checkChainTable(res, k, c("vol", "lowConfidence", "stem", "merchStem"), m)
-      .checkOutput(res$vol, k, "`vol`", m)
-      .checkOutput(res$stem, k, "`stem`", m)
-      .checkOutput(res$merchStem, k, "`merchStem`", m)
-      vol[idx] <- res$vol; stem[idx] <- res$stem; merchStem[idx] <- res$merchStem
-      low[idx] <- .lowFlag(res$lowConfidence, k, m) | .lowFlag(attr(res, "lowConfidence"), k, m)
-    } else {
-      st <- .resolveMember("stem", m$stages$stem, m)(xs, tables)
-      .checkOutput(st, k, "stem stage output", m)
-      ms <- .resolveMember("merch", m$stages$merch, m)(st, xs, tables)
-      .checkOutput(ms, k, "merch stage output", m)
-      vres <- .alignRows(.resolveMember("volume", m$stages$volume, m)(ms, xs, tables), k, m)
-      .checkChainTable(vres, k, c("vol", "lowConfidence"), m)
-      .checkOutput(vres$vol, k, "`vol`", m)
-      flags <- .lowFlag(vres$lowConfidence, k, m) | .lowFlag(attr(vres, "lowConfidence"), k, m) |
-        .lowFlag(attr(vres$vol, "lowConfidence"), k, m) |
-        .lowFlag(attr(st, "lowConfidence"), k, m) | .lowFlag(attr(ms, "lowConfidence"), k, m)
-      vol[idx] <- vres$vol; stem[idx] <- st; merchStem[idx] <- ms
-      low[idx] <- flags
-    }
+    r <- .runRows(m, xs, tables)
+    vol[idx] <- r$vol; stem[idx] <- r$stem; merchStem[idx] <- r$merch
+    low[idx] <- r$low
   }
   out <- data.table::copy(x)
   data.table::set(out, j = "vol", value = vol)
@@ -147,6 +133,62 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
     data.table::set(out, j = "merchStem", value = merchStem)
   }
   list(block = out[], naOnset = nNA)
+}
+
+# The rows of `x` that have merchantable volume under the onset rule of `m` (onset TRUE and AGB > 0;
+# NA AGB counts as 0, NA onset as FALSE) and the number of NA onset values.
+.onsetRows <- function(m, x, tables, minMerchAge) {
+  n <- nrow(x)
+  AGB <- x$AGB
+  AGB[is.na(AGB)] <- 0
+  has <- .resolveMember("onset", m$onset, m)(x, tables, minMerchAge)
+  if (!is.logical(has) || length(has) != n)
+    stop(sprintf("Method '%s': the onset rule must return a logical of length %d.", m$name, n),
+         call. = FALSE)
+  nNA <- sum(is.na(has))
+  has[is.na(has)] <- FALSE
+  list(idx = which(has & AGB > 0), nNA = nNA)
+}
+
+# Runs method `m` on `xs`, the k rows that have volume (with the hidden `.mvRow` column). Returns
+# the stage outputs as they were passed downstream (`stem`, `merch`: the stage results with their
+# attributes, or the chain's columns), `vol` and the combined `low` flags. Used by merchVolume() and
+# attributeStages().
+.runRows <- function(m, xs, tables) {
+  k <- nrow(xs)
+  if (!is.null(m$chain)) {
+    res <- .alignRows(m$chain(xs, tables), k, m)
+    .checkChainTable(res, k, c("vol", "lowConfidence", "stem", "merchStem"), m)
+    .checkOutput(res$vol, k, "`vol`", m)
+    .checkOutput(res$stem, k, "`stem`", m)
+    .checkOutput(res$merchStem, k, "`merchStem`", m)
+    return(list(stem = res$stem, merch = res$merchStem, vol = res$vol,
+                low = .lowFlag(res$lowConfidence, k, m) | .lowFlag(attr(res, "lowConfidence"), k, m)))
+  }
+  st <- .resolveMember("stem", m$stages$stem, m)(xs, tables)
+  .checkOutput(st, k, "stem stage output", m)
+  ms <- .runMerch(.resolveMember("merch", m$stages$merch, m), st, xs, tables, m)
+  v <- .runVolume(.resolveMember("volume", m$stages$volume, m), ms, xs, tables, m)
+  list(stem = st, merch = ms, vol = v$vol,
+       low = v$low | .lowFlag(attr(st, "lowConfidence"), k, m) | .lowFlag(attr(ms, "lowConfidence"), k, m))
+}
+
+# One merch stage call, validated; the result keeps its attributes.
+.runMerch <- function(fun, st, xs, tables, m) {
+  ms <- fun(st, xs, tables)
+  .checkOutput(ms, nrow(xs), "merch stage output", m)
+  ms
+}
+
+# One volume stage call, aligned and validated: list(vol, low).
+.runVolume <- function(fun, ms, xs, tables, m) {
+  k <- nrow(xs)
+  vres <- .alignRows(fun(ms, xs, tables), k, m)
+  .checkChainTable(vres, k, c("vol", "lowConfidence"), m)
+  .checkOutput(vres$vol, k, "`vol`", m)
+  list(vol = vres$vol,
+       low = .lowFlag(vres$lowConfidence, k, m) | .lowFlag(attr(vres, "lowConfidence"), k, m) |
+         .lowFlag(attr(vres$vol, "lowConfidence"), k, m))
 }
 
 # A missing flag (NULL) counts as FALSE, and so does an NA entry; a flag of the wrong length is an

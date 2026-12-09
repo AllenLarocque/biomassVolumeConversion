@@ -26,32 +26,52 @@
 
 .reWarn <- function(ws) for (w in ws) warning(w)
 
+# Re-issues held warnings once per distinct message; a message given more than once says how many
+# times (once per key in the key-by-key pass).
+.reWarnCounted <- function(ws) {
+  if (!length(ws)) return(invisible())
+  msgs <- vapply(ws, conditionMessage, character(1))
+  for (u in unique(msgs)) {
+    n <- sum(msgs == u)
+    if (n == 1L) warning(ws[[match(u, msgs)]])
+    else warning(sprintf("%s (given for %d keys)", u, n), call. = FALSE)
+  }
+  invisible()
+}
+
+.clip <- function(s, n = 300L) if (nchar(s) > n) paste0(substr(s, 1L, n), " [...]") else s
+
+.maxKeysShown <- 10L
+
 # A method after the first in comparison mode: on error, re-run key by key; the failing keys get NA
-# rows and one warning naming the method, the keys and the first error.
+# rows, and one warning (class "mvMethodFailure") leads with the first error and names at most
+# .maxKeysShown keys. Returns list(block, naOnset, failures), `failures` a data.table or NULL.
 .merchVolumeExtra <- function(m, x, tables, minMerchAge, intermediates) {
   r <- .tryHeld(.merchVolumeOne(m, x, tables, minMerchAge, intermediates))
   if (r$ok) {
     .reWarn(r$warnings)
     return(r$value)
   }
+  batchError <- conditionMessage(r$error)
   n <- nrow(x)
   g <- .keyGroups(x)
   vol <- stem <- merchStem <- rep(NA_real_, n)
   low <- rep(NA, n)
   naOnset <- 0L
-  failed <- character()
-  firstError <- NULL
+  failed <- errs <- character()
+  held <- list()
   if (length(g) == 1L) {
+    # one key: the whole call was the key's own call
     failed <- names(g)
-    firstError <- conditionMessage(r$error)
+    errs <- batchError
   } else {
     for (k in names(g)) {
       idx <- g[[k]]
       rk <- .tryHeld(.merchVolumeOne(m, .subsetRows(x, idx), tables, minMerchAge, intermediates))
-      .reWarn(rk$warnings)
+      held <- c(held, rk$warnings)
       if (!rk$ok) {
         failed <- c(failed, k)
-        if (is.null(firstError)) firstError <- conditionMessage(rk$error)
+        errs <- c(errs, conditionMessage(rk$error))
         next
       }
       b <- rk$value$block
@@ -61,9 +81,27 @@
       naOnset <- naOnset + rk$value$naOnset
     }
   }
-  warning(sprintf(paste0("Method '%s' failed for %d key(s) (canfi_species/juris_id/ecozone): %s; ",
-                         "their rows get NA `vol`. First error: %s"),
-                  m$name, length(failed), paste(failed, collapse = ", "), firstError), call. = FALSE)
+  .reWarnCounted(held)
+  nk <- length(g)
+  nf <- length(failed)
+  if (nf > 0L) {
+    what <- if (nf == nk) sprintf("all %d key(s)", nk) else sprintf("%d of %d keys", nf, nk)
+    more <- if (nf > .maxKeysShown) sprintf(" ... and %d more", nf - .maxKeysShown) else ""
+    msg <- sprintf(paste0("Method '%s' failed for %s: %s Key(s) (canfi_species/juris_id/ecozone): %s%s; ",
+                          "their rows get NA `vol` (full list: attr(result, \"failures\"))."),
+                   m$name, what, .clip(errs[1L]), paste(utils::head(failed, .maxKeysShown), collapse = ", "),
+                   more)
+    warning(warningCondition(msg, method = m$name, keys = failed, error = errs,
+                             class = "mvMethodFailure"))
+    failures <- data.table::as.data.table(list(method = m$name, key = failed, error = errs))
+  } else {
+    msg <- sprintf(paste0("Method '%s' failed on the whole call, but no single key failed (%d key(s) ",
+                          "converted on their own; their rows are kept). Whole-call error: %s"),
+                   m$name, nk, .clip(batchError))
+    warning(warningCondition(msg, method = m$name, keys = character(), error = batchError,
+                             class = "mvMethodFailure"))
+    failures <- data.table::as.data.table(list(method = m$name, key = NA_character_, error = batchError))
+  }
   out <- data.table::copy(x)
   data.table::set(out, j = "vol", value = vol)
   data.table::set(out, j = "lowConfidence", value = low)
@@ -73,24 +111,34 @@
     data.table::set(out, j = "stem", value = stem)
     data.table::set(out, j = "merchStem", value = merchStem)
   }
-  list(block = out[], naOnset = naOnset)
+  list(block = out[], naOnset = naOnset, failures = failures)
 }
 
 # ---- attribution ------------------------------------------------------------------------------
 
-# The merch and volume stage functions of a method: its registered stages, or for a whole-chain
-# method the `attributionStages` attribute of its chain (set by boudewynInverse and
-# boudewynInverse2007).
-.attributionStagesOf <- function(m) {
+# One side of an attribution: the method, its stage models and its own run on the rows with volume.
+# `stem` is the stem model (the registered stem function, or the chain for a whole-chain method);
+# `merch` and `volume` are the stage functions, for a whole-chain method the `attributionStages`
+# attribute of its chain (set by boudewynInverse and boudewynInverse2007).
+.attributionSide <- function(m) {
   if (is.null(m$chain))
-    return(list(merch = .resolveMember("merch", m$stages$merch, m),
+    return(list(m = m, stem = .resolveMember("stem", m$stages$stem, m),
+                merch = .resolveMember("merch", m$stages$merch, m),
                 volume = .resolveMember("volume", m$stages$volume, m)))
   st <- attr(m$chain, "attributionStages")
   if (is.null(st) || !is.function(st$merch) || !is.function(st$volume))
     stop(sprintf(paste0("Method '%s' is whole-chain: attribution needs stage models (a stages-based ",
                         "method, or boudewynInverse / boudewynInverse2007, whose chains carry them)."),
                  m$name), call. = FALSE)
-  st
+  list(m = m, stem = m$chain, merch = st$merch, volume = st$volume)
+}
+
+# Same stage model? By the stable identity attr "stageId" when both carry one, else the same function.
+.sameModel <- function(f, g) {
+  a <- attr(f, "stageId")
+  b <- attr(g, "stageId")
+  if (!is.null(a) && !is.null(b)) return(identical(a, b))
+  identical(f, g)
 }
 
 # after / before, with 0 / 0 = 1 and x / 0 = NA (x > 0).
@@ -113,9 +161,26 @@
 #' provides them directly. A whole-chain method provides them only when its chain carries stage
 #' models: `boudewynInverse` and `boudewynInverse2007`, whose `merch` and `volume` stages are the
 #' inverses of equations 2-3 (`eq23Inverse`) and 1 (`eq1Inverse`) on their own table set
-#' (`"nfi_current"` and `"nfi_2007"`). Its `stem` (and, while its own `merch` stage is kept, its
-#' merchantable stemwood) are the `stem` and `merchStem` the chain reports: the forward chain at the
-#' solved volume. Any other whole-chain method, as `from` or as `to`, is an error.
+#' (`"nfi_current"` and `"nfi_2007"`). Its stem stage is the chain itself: its stemwood and
+#' merchantable stemwood are the `stem` and `merchStem` the chain reports (the forward chain at the
+#' solved volume). Any other whole-chain method, as `from` or as `to`, is an error.
+#'
+#' @section Unchanged stages are not re-solved:
+#' Each method is run once, and its stage outputs are kept as they were passed downstream (with
+#' their attributes). A step evaluates a stage model only where its input differs from that
+#' model's input in one of the two runs. Where the stage model is the same on both sides
+#' (recognised by its identity, e.g. `eq23Inverse` on `"nfi_current"`, whichever method carries
+#' it), the step reuses the output already computed, so its ratio is exactly 1. Attributing a method
+#' to itself gives ratio 1 at every step.
+#'
+#' This matters where equations 2-3 have several roots (the ambiguous range of the Boudewyn
+#' inverse, e.g. white spruce BC 9 near 55-65 t/ha). A whole-chain inverse picks its root by
+#' blending on `AGB`. The `eq23Inverse` stage, applied to stemwood that comes from the other method,
+#' blends on the position of that stemwood in the dip instead, and flags the row low confidence. So
+#' a mixed step that re-solves equations 2-3 (for example the forward stem step from
+#' `boudewynInverse` to `boudewynSplit`, which is `boudewynHybrid`) carries both the change of
+#' stemwood and the change of root choice. Steps where the eq. 2-3 model is unchanged keep the
+#' chain's own root.
 #'
 #' @section Order:
 #' With `order = "forward"` the stages are swapped in stage order: `stem`, then `merch`, then
@@ -129,14 +194,16 @@
 #'
 #' @section Zero volumes:
 #' A ratio is after / before. When both are 0 the ratio is 1; when the before volume is 0 and the
-#' after volume is not, the ratio is `NA` and `note` says so (`total` follows the same rule).
-#' Rows without merchantable volume (onset rule `FALSE` or `NA`, or `AGB` <= 0 or `NA`) have every
-#' volume 0, so every ratio and `total` is 1, with a note. The product of the ratios equals `total`
-#' whenever no ratio is `NA`; it can differ only when an intermediate volume is 0 while the end
-#' volumes are not.
+#' after volume is not, the ratio is `NA` and `note` says so. `total` follows the same rule but is
+#' computed from the end volumes only. Rows without merchantable volume (onset rule `FALSE` or `NA`,
+#' or `AGB` <= 0 or `NA`) have every volume 0, so every ratio and `total` is 1, with a note. The
+#' product of the ratios equals `total` whenever no ratio is `NA`. Any step from 0 to a positive
+#' volume makes the product `NA`, while `total` may still be defined (for example volumes 0, 80, 0,
+#' 0 give ratios `NA`, 0, 1 and `total` 1).
 #'
-#' `from` and `to` must use the same onset rule (the same registered name or the same function),
-#' so that the same rows have volume at every step.
+#' `from` and `to` must use the same onset rule (the same function, whether given by registered name
+#' or directly), so that the same rows have volume at every step. Warnings about the input (`NA`
+#' `AGB`, `NA` onset) are given once.
 #'
 #' @param x A `data.table` as for [merchVolume()].
 #' @param from,to One method each, as for [merchVolume()] (registered name, method object or list).
@@ -146,8 +213,9 @@
 #' @return A `data.table` with three rows per row of `x`, in input order and in swap order: `row`
 #'   (row number in `x`), `AGB`, `age`, `canfi_species`, `juris_id`, `ecozone`, `step` (`"stem"`,
 #'   `"merch"`, `"volume"`), `volBefore` and `volAfter` (m3/ha, before and after the swap), `ratio`
-#'   (`volAfter / volBefore`), `total` (volume of `to` / volume of `from`) and `note` (`NA`, or why a
-#'   ratio is `NA` or the row has no volume).
+#'   (`volAfter / volBefore`), `total` (volume of `to` / volume of `from`), `lowConfidence` (per row
+#'   of `x`: `TRUE` when either method or any stage evaluated in a mixed step flagged it) and `note`
+#'   (`NA`, or why a ratio is `NA` or the row has no volume).
 #' @examples
 #' \dontrun{
 #' tb <- merchVolumeTables()
@@ -165,47 +233,60 @@ attributeStages <- function(x, from, to, tables = NULL, minMerchAge = 15L,
   tm <- merchVolumeMethod(to)
   .checkDirection(fm, "toVolume", "attributeStages")
   .checkDirection(tm, "toVolume", "attributeStages")
-  fs <- .attributionStagesOf(fm)
-  ts <- .attributionStagesOf(tm)
-  if (!identical(fm$onset, tm$onset))
+  fs <- .attributionSide(fm)
+  ts <- .attributionSide(tm)
+  if (!identical(.resolveMember("onset", fm$onset, fm), .resolveMember("onset", tm$onset, tm)))
     stop(sprintf("Methods '%s' and '%s' use different onset rules; attribution needs the same one.",
                  fm$name, tm$name), call. = FALSE)
 
   n <- nrow(x)
-  fr <- merchVolume(x, fm, tables, minMerchAge, intermediates = TRUE)
-  tr <- merchVolume(x, tm, tables, minMerchAge, intermediates = TRUE)
-  # the rows that have volume, by the shared rule of merchVolume()
-  AGB <- x$AGB
-  AGB[is.na(AGB)] <- 0
-  has <- suppressWarnings(.resolveMember("onset", fm$onset, fm)(x, tables, minMerchAge))
-  has[is.na(has)] <- FALSE
-  idx <- which(has & AGB > 0)
+  if (anyNA(x$AGB))
+    warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
+  on <- .onsetRows(fm, x, tables, minMerchAge)
+  if (on$nNA > 0L)
+    warning(sprintf("The onset rule gave NA for %d row(s); they get 0 volume.", on$nNA), call. = FALSE)
+  idx <- on$idx
   k <- length(idx)
 
   steps <- if (order == "forward") c("stem", "merch", "volume") else c("volume", "merch", "stem")
   V <- matrix(0, n, 4L)   # volume before the first swap and after each swap
+  low <- logical(n)
   if (k > 0L) {
     xs <- .subsetRows(x, idx)
     data.table::set(xs, j = ".mvRow", value = seq_len(k))
-    volOf <- function(fun, ms, m) {
-      .checkOutput(ms, k, "merch stage output", m)
-      res <- .alignRows(fun(ms, xs, tables), k, m)
-      .checkChainTable(res, k, c("vol", "lowConfidence"), m)
-      .checkOutput(res$vol, k, "`vol`", m)
-      as.numeric(res$vol)
+    fs$run <- .runRows(fm, xs, tables)
+    ts$run <- .runRows(tm, xs, tables)
+    lowMix <- logical(k)
+    # Volume with a's stem output, b's merch model and c's volume model, reusing outputs already
+    # computed wherever the model and its input are those of a run.
+    combo <- function(a, b, c) {
+      d <- NULL
+      if (.sameModel(b$merch, a$merch)) {
+        M <- a$run$merch; d <- a
+      } else if (.sameModel(a$stem, b$stem)) {
+        M <- b$run$merch; d <- b
+      } else {
+        M <- .runMerch(b$merch, a$run$stem, xs, tables, b$m)
+        lowMix <<- lowMix | .lowFlag(attr(M, "lowConfidence"), k, b$m)
+      }
+      if (!is.null(d)) {
+        if (.sameModel(c$volume, d$volume)) return(d$run$vol)
+        if (.sameModel(c$stem, d$stem) && .sameModel(c$merch, d$merch)) return(c$run$vol)
+      }
+      v <- .runVolume(c$volume, M, xs, tables, c$m)
+      lowMix <<- lowMix | v$low
+      v$vol
     }
-    merchOf <- function(fun, st, m) as.numeric(fun(st, xs, tables))
-    stemF <- fr$stem[idx]; merchF <- fr$merchStem[idx]
-    stemT <- tr$stem[idx]; merchT <- tr$merchStem[idx]
-    V[idx, 1L] <- fr$vol[idx]
-    V[idx, 4L] <- tr$vol[idx]
+    V[idx, 1L] <- fs$run$vol
+    V[idx, 4L] <- ts$run$vol
     if (order == "forward") {
-      V[idx, 2L] <- volOf(fs$volume, merchOf(fs$merch, stemT, fm), fm)   # to's stem
-      V[idx, 3L] <- volOf(fs$volume, merchT, fm)                         # to's stem and merch
+      V[idx, 2L] <- combo(ts, fs, fs)   # to's stem
+      V[idx, 3L] <- combo(ts, ts, fs)   # to's stem and merch
     } else {
-      V[idx, 2L] <- volOf(ts$volume, merchF, tm)                         # to's volume
-      V[idx, 3L] <- volOf(ts$volume, merchOf(ts$merch, stemF, tm), tm)   # to's merch and volume
+      V[idx, 2L] <- combo(fs, fs, ts)   # to's volume
+      V[idx, 3L] <- combo(fs, ts, ts)   # to's merch and volume
     }
+    low[idx] <- fs$run$low | ts$run$low | lowMix
   }
   total <- .stepRatio(V[, 4L], V[, 1L])
   totalNote <- ifelse(is.na(total), sprintf("volume of '%s' is 0, that of '%s' is not", fm$name, tm$name),
@@ -219,7 +300,8 @@ attributeStages <- function(x, from, to, tables = NULL, minMerchAge = 15L,
     data.table::data.table(row = seq_len(n), AGB = x$AGB, age = x$age,
                            canfi_species = x$canfi_species, juris_id = x$juris_id,
                            ecozone = x$ecozone, step = steps[s], volBefore = before,
-                           volAfter = after, ratio = ratio, total = total, note = note, .s = s)
+                           volAfter = after, ratio = ratio, total = total, lowConfidence = low,
+                           note = note, .s = s)
   })
   out <- data.table::rbindlist(out)
   data.table::setorderv(out, c("row", ".s"))
