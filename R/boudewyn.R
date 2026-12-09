@@ -252,7 +252,9 @@ eq1InverseOn <- function(set = "nfi_current") {
     for (k in names(g)) {
       idx <- g[[k]]
       rows <- t3[kt == k, , drop = FALSE]
-      vol[idx] <- CBMutils::b_mToM3(merchStem[idx], rows)
+      vol[idx] <- tryCatch(CBMutils::b_mToM3(merchStem[idx], rows),
+                           error = function(e) .keyError(e, member, set, k))
+      .checkFinite(list(vol = vol[idx]), member, set, k)
       volm <- rows$volm[1]
       low[idx] <- !is.na(volm) & vol[idx] > volm
     }
