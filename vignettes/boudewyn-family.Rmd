@@ -19,7 +19,7 @@ compares the approximations, the *Boudewyn family*, and shows how far apart they
 spread between them shows how sensitive results are to the choice of method.
 
 Computed with these parameter tables (`merchVolumeTables()`; full SHA-256 in `tb$versions`):
-`NFI-current@a59eb360`, `NFI-2007@d19dc66a`, `tableMerch@47981475`, on 2026-12-09.
+`NFI-current@c73119bb`, `NFI-2007@dadd2de9`, `tableMerch@47981475`, on 2026-12-09.
 
 # 1. The broad issue
 
