@@ -215,3 +215,22 @@ test_that("an NFI set with an incomplete file:sha256 pair in versions has no ver
   sub$versions <- tb$versions[-cur[2]]
   expect_match(paramVersionOf(sub, "nfi_current"), "^NFI-current@[0-9a-f]{8}$")
 })
+
+test_that("an NFI set whose versions lack the file or sha256 column has no version", {
+  tb <- fixtureTablesEdited()
+  for (col in c("file", "sha256")) {
+    b <- tb
+    b$versions <- data.table::copy(tb$versions)[, (col) := NULL]
+    expect_identical(paramVersionOf(b, "nfi_current"), NA_character_, info = col)
+    expect_identical(paramVersionOf(b, "nfi_2007"), NA_character_, info = col)
+  }
+  # a plain data.frame, as a hand-built object would be
+  expect_identical(paramVersionOf(list(versions = data.frame(set = "nfi_current", sha256 = "abc")),
+                                  "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(list(versions = data.frame(set = "nfi_2007", file = "a.csv")),
+                                  "nfi_2007"), NA_character_)
+  # complete hand-built entries still get a version
+  expect_match(paramVersionOf(list(versions = data.frame(set = "nfi_current", file = "a.csv",
+                                                         sha256 = "abc")), "nfi_current"),
+               "^NFI-current@[0-9a-f]{8}$")
+})

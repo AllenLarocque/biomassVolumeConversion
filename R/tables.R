@@ -264,8 +264,8 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
 #' files recorded in `tables$versions` for the set are hashed: [merchVolumeTables()] always loads
 #' and records every file of a set, whichever methods asked for it, so its versions depend only on
 #' the file contents; a tables object recording a different subset of a set's files has a
-#' different version. If any recorded entry of the set lacks its file name or SHA-256 (`NA` or
-#' empty), the version is `NA_character_`.
+#' different version. If any recorded entry of the set lacks its file name or SHA-256 (`NA`,
+#' empty, or `tables$versions` has no `file` or `sha256` column), the version is `NA_character_`.
 #'
 #' For `tableMerch` they are the first 8 of the SHA-256 of `merchantabilityParams.csv`, or of the
 #' normalised table when it was given as a table.
@@ -289,10 +289,12 @@ paramVersionOf <- function(tables, set) {
   if (length(sha) == 0L) return(NA_character_)
   if (set != "tableMerch") {
     # every file of the set: a digest of its sorted file:sha256 pairs; an incomplete pair (file
-    # contents unknown) gives no version rather than one that looks valid
-    f <- as.character(v$file[use])
-    sha <- as.character(sha)
-    if (anyNA(f) || anyNA(sha) || any(!nzchar(f)) || any(!nzchar(sha))) return(NA_character_)
+    # contents unknown, or a missing `file`/`sha256` column) gives no version rather than one that
+    # looks valid. [[ ]]: exact column names
+    f <- as.character(v[["file"]][use])
+    sha <- as.character(v[["sha256"]][use])
+    if (length(f) != length(use) || length(sha) != length(use) ||
+        anyNA(f) || anyNA(sha) || any(!nzchar(f)) || any(!nzchar(sha))) return(NA_character_)
     pairs <- sort(paste0(f, ":", sha), method = "radix")
     sha <- digest::digest(paste(pairs, collapse = "\n"), algo = "sha256", serialize = FALSE)
   }

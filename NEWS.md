@@ -25,4 +25,4 @@
   so cache keys built on it reused stale volumes. The format (`NFI-current@<8 hex>`,
   `NFI-2007@<8 hex>`) is unchanged; the digits of existing versions change once. `tableMerch`
   versions are unchanged. An NFI set with an incomplete entry in `tables$versions` (a missing file
-  name, or an `NA` or empty SHA-256) has version `NA_character_`.
+  name, an `NA` or empty SHA-256, or no `file` or `sha256` column) has version `NA_character_`.

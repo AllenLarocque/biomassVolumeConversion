@@ -27,8 +27,8 @@ Table 6_tb, which \code{boudewynSplit} reads, or the 2007 Table 5) gives a new v
 files recorded in \code{tables$versions} for the set are hashed: \code{\link[=merchVolumeTables]{merchVolumeTables()}} always loads
 and records every file of a set, whichever methods asked for it, so its versions depend only on
 the file contents; a tables object recording a different subset of a set's files has a
-different version. If any recorded entry of the set lacks its file name or SHA-256 (\code{NA} or
-empty), the version is \code{NA_character_}.
+different version. If any recorded entry of the set lacks its file name or SHA-256 (\code{NA},
+empty, or \code{tables$versions} has no \code{file} or \code{sha256} column), the version is \code{NA_character_}.
 
 For \code{tableMerch} they are the first 8 of the SHA-256 of \code{merchantabilityParams.csv}, or of the
 normalised table when it was given as a table.
