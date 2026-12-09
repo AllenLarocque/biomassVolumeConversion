@@ -46,12 +46,15 @@ authentication (\code{googledrive::drive_auth()}); or pass the table with \code{
 \details{
 All tables are normalised to the current set's column names: \code{canfi_spec} becomes
 \code{canfi_species} and header spaces are dropped; in the 2007 files \code{jur}, \code{eco} and \code{species} become
-\code{juris_id}, \code{ecozone} and \code{canfi_species}, and Newfoundland's \code{NF} becomes \code{NL}. The 2007 Table 5 is
-keyed on the predominant-genus classes of Boudewyn et al. (2007, Appendix 7; 1 spruce ... 12 other
-broadleaved species, 13 unspecified broadleaved species), which stay numeric in \code{genus}; the
-2007 Table 3 gets the class of each species in \code{genus} (species groups such as 4000 tolerant
-hardwoods have none, and stop with an error naming the key). \code{tableMerch} gets \code{minAge = 0} (the
-onset rule handles age).
+\code{juris_id}, \code{ecozone} and \code{canfi_species}, and Newfoundland's \code{NF} and Yukon's \code{YK} become \code{NL}
+and \code{YT}, as in the current set, so Yukon keys reach the 2007 tables. The 2007 Table 5 has no
+Yukon rows: \code{\link[CBMutils:boudewynParamsM3]{CBMutils::boudewynParamsM3()}} uses the NT rows at the same ecozone instead, so
+Yukon keys convert only in ecozones that NT covers in Table 5; the others stop at Table 5 with
+an error naming the key. The 2007 Table 5 is keyed on the predominant-genus classes of
+Boudewyn et al. (2007, Appendix 7; 1 spruce ... 12 other broadleaved species, 13 unspecified
+broadleaved species), which stay numeric in \code{genus}; the 2007 Table 3 gets the class of each
+species in \code{genus} (species groups such as 4000 tolerant hardwoods have none, and stop with an
+error naming the key). \code{tableMerch} gets \code{minAge = 0} (the onset rule handles age).
 
 Some 2007 Table 4 and 5 rows have \code{a = 0} with a large exponent \code{b} (e.g. -2 897 571): the factor is
 the constant \code{k}, but \code{0 * x^b} is \code{NaN} for small \code{x}. On load, \code{b} is set to 0 where \code{a} is 0,

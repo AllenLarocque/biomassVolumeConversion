@@ -58,12 +58,15 @@
 #'
 #' All tables are normalised to the current set's column names: `canfi_spec` becomes
 #' `canfi_species` and header spaces are dropped; in the 2007 files `jur`, `eco` and `species` become
-#' `juris_id`, `ecozone` and `canfi_species`, and Newfoundland's `NF` becomes `NL`. The 2007 Table 5 is
-#' keyed on the predominant-genus classes of Boudewyn et al. (2007, Appendix 7; 1 spruce ... 12 other
-#' broadleaved species, 13 unspecified broadleaved species), which stay numeric in `genus`; the
-#' 2007 Table 3 gets the class of each species in `genus` (species groups such as 4000 tolerant
-#' hardwoods have none, and stop with an error naming the key). `tableMerch` gets `minAge = 0` (the
-#' onset rule handles age).
+#' `juris_id`, `ecozone` and `canfi_species`, and Newfoundland's `NF` and Yukon's `YK` become `NL`
+#' and `YT`, as in the current set, so Yukon keys reach the 2007 tables. The 2007 Table 5 has no
+#' Yukon rows: [CBMutils::boudewynParamsM3()] uses the NT rows at the same ecozone instead, so
+#' Yukon keys convert only in ecozones that NT covers in Table 5; the others stop at Table 5 with
+#' an error naming the key. The 2007 Table 5 is keyed on the predominant-genus classes of
+#' Boudewyn et al. (2007, Appendix 7; 1 spruce ... 12 other broadleaved species, 13 unspecified
+#' broadleaved species), which stay numeric in `genus`; the 2007 Table 3 gets the class of each
+#' species in `genus` (species groups such as 4000 tolerant hardwoods have none, and stop with an
+#' error naming the key). `tableMerch` gets `minAge = 0` (the onset rule handles age).
 #'
 #' Some 2007 Table 4 and 5 rows have `a = 0` with a large exponent `b` (e.g. -2 897 571): the factor is
 #' the constant `k`, but `0 * x^b` is `NaN` for small `x`. On load, `b` is set to 0 where `a` is 0,
@@ -195,7 +198,9 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
       data.table::setnames(dt, "species", "canfi_species", skip_absent = TRUE)
     }
     if (table == "table3") dt[, genus := .classOf2007(as.integer(canfi_species))]
-    dt[juris_id == "NF", juris_id := "NL"]
+    # 2007 jurisdiction codes that differ from the current tables (and callers)
+    dt[juris_id == "NF", juris_id := "NL"]           # Newfoundland and Labrador
+    dt[juris_id == "YK", juris_id := "YT"]           # Yukon
   }
   if ("juris_id" %in% names(dt)) dt[, juris_id := as.character(juris_id)]
   if ("ecozone" %in% names(dt)) dt[, ecozone := as.integer(ecozone)]

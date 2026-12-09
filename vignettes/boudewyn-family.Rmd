@@ -95,12 +95,12 @@ keys they share.
 
 
 <div class="figure" style="text-align: center">
-<img src="figures/bf-refit-plot-1.png" alt="Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 850 keys present in both sets."  />
-<p class="caption">Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 850 keys present in both sets.</p>
+<img src="figures/bf-refit-plot-1.png" alt="Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 885 keys present in both sets."  />
+<p class="caption">Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 885 keys present in both sets.</p>
 </div>
 
-Over those 850 keys the median ratio is 1.000, the 10th and 90th percentiles
-are 0.81 and 1.04, and the range is 0.32 to
+Over those 885 keys the median ratio is 1.000, the 10th and 90th percentiles
+are 0.82 and 1.04, and the range is 0.32 to
 1.33. Most keys barely moved; some moved a lot.
 
 
@@ -386,9 +386,9 @@ error naming the key. Route B does not use Tables 4–5 and converts every key. 
 and has gaps of its own. All 1,900 failures in Table 6 are this Table 5 lookup. In comparison mode, a member after the first that cannot convert a key
 gives `NA` rows for that key, with a warning of class `mvMethodFailure` and the list in
 `attr(result, "failures")`. Each key below was tried on its own at AGB 100 t/ha, age 100 (or at
-100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`,
-and the loader does not yet translate between them: a Yukon key given as `YT` cannot reach the
-2007 members. This is a known gap, to be fixed in the table loader.
+100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`; the loader reads it as
+`YT`, the code of the current tables, so Yukon keys reach the 2007 members. The 2007 Table 5 has
+no Yukon rows, so CBMutils uses the NT rows at the same ecozone: the Yukon keys of ecozone 4 (8) convert, and those of ecozones 2, 3, 11 and 12 (27 of 35) stop at Table 5.
 
 
 Table: Table 6. Keys each member converts, out of the keys of its own table set's Table 3.
@@ -412,8 +412,7 @@ Table: Table 7. Failing keys by jurisdiction, per member: failed of that jurisdi
 |MB       |47 of 121       |31 of 78            |47 of 121      |47 of 121       |31 of 78            |
 |NU       |40 of 62        |47 of 60            |40 of 62       |40 of 62        |47 of 60            |
 |NT       |6 of 107        |27 of 77            |6 of 107       |6 of 107        |27 of 77            |
-|YK       |–               |27 of 35            |–              |–               |27 of 35            |
-|YT       |13 of 77        |–                   |13 of 77       |13 of 77        |–                   |
+|YT       |13 of 77        |27 of 35            |13 of 77       |13 of 77        |27 of 35            |
 |NL       |9 of 58         |0 of 29             |9 of 58        |9 of 58         |0 of 29             |
 |SK       |8 of 78         |7 of 44             |8 of 78        |8 of 78         |7 of 44             |
 |NS       |1 of 52         |4 of 36             |1 of 52        |1 of 52         |4 of 36             |

@@ -526,9 +526,9 @@ error naming the key. Route B does not use Tables 4–5 and converts every key. 
 and has gaps of its own. `r nT5 <- sum(grepl("No Boudewyn Table 5 parameters", cov$perKey[ok == FALSE, error])); nF <- sum(!cov$perKey$ok); if (nT5 == nF) sprintf("All %s failures in Table 6 are this Table 5 lookup.", big(nF)) else sprintf("Of the %s failures in Table 6, %s are this Table 5 lookup.", big(nF), big(nT5))` In comparison mode, a member after the first that cannot convert a key
 gives `NA` rows for that key, with a warning of class `mvMethodFailure` and the list in
 `attr(result, "failures")`. Each key below was tried on its own at AGB 100 t/ha, age 100 (or at
-100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`,
-and the loader does not yet translate between them: a Yukon key given as `YT` cannot reach the
-2007 members. This is a known gap, to be fixed in the table loader.
+100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`; the loader reads it as
+`YT`, the code of the current tables, so Yukon keys reach the 2007 members. The 2007 Table 5 has
+no Yukon rows, so CBMutils uses the NT rows at the same ecozone: `r yt <- cov$perKey[method == "boudewynInverse2007" & juris_id == "YT"]; andList <- function(x) if (length(x) < 2L) as.character(x) else paste(paste(head(x, -1L), collapse = ", "), "and", tail(x, 1L)); ecoz <- function(e) { e <- sort(unique(e)); sprintf("%s %s", if (length(e) == 1L) "ecozone" else "ecozones", andList(e)) }; nOk <- sum(yt$ok); nBad <- sum(!yt$ok); allT5 <- all(grepl("No Boudewyn Table 5 parameters", yt[ok == FALSE, error])); paste0(if (nOk) sprintf("the Yukon keys of %s (%d) convert", ecoz(yt[ok == TRUE, ecozone]), nOk) else "no Yukon key converts", if (nBad) sprintf(", and those of %s (%d of %d) %s", ecoz(yt[ok == FALSE, ecozone]), nBad, nrow(yt), if (allT5) "stop at Table 5" else "fail") else "")`.
 
 ```{r coverage}
 ov <- cov$overall
