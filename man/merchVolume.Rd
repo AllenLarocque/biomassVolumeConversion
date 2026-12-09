@@ -53,6 +53,32 @@ error naming the method. In comparison mode, warnings about the input (\code{NA}
 are given once per call, not once per method.
 }
 
+\section{Comparison mode}{
+
+With more than one method, the result stacks one block of rows per method, in the order given.
+The method names (the \code{method} column) must be distinct: two methods with the same name, such as
+two bare functions both labelled \code{"custom"} or a modified copy of a registered method object, are
+an error naming the duplicates; give each a distinct \code{label} (bare function: \code{attr(fun, "label")}) or \code{name}.
+
+An error from the \strong{first} method stops the call. An error from any later method becomes a
+warning, and the method is re-run key by key (\code{canfi_species}, \code{juris_id}, \code{ecozone}):
+\itemize{
+\item Every row of a key that fails gets \code{NA} \code{vol} (and \code{NA} \code{lowConfidence}, \code{stem} and
+\code{merchStem}), including rows that would otherwise get 0 from the onset rule. The rows of the
+other keys convert as in a call on their own.
+\item The warning (class \code{"mvMethodFailure"}, with fields \code{method}, \code{keys} and \code{error}, one error
+message per key) leads with the first error, then names at most 10 keys and how many more;
+when every key fails it says "failed for all N keys".
+\item The full list is \code{attr(result, "failures")}: a \code{data.table} with \code{method}, \code{key} and \code{error},
+one row per failing key (the attribute is absent when nothing failed).
+\item If no single key fails (the method fails only on the whole call, or \code{x} has no rows), the rows
+are kept as converted key by key, and the warning names the method and the whole-call error;
+\code{failures} then has one row with \code{key} \code{NA}.
+\item Warnings raised during a whole call that then fails are dropped. Those of the key-by-key
+re-run are given once per distinct message, with the number of keys that gave it.
+}
+}
+
 \section{Row alignment}{
 
 The column name \code{.mvRow} is reserved: an \code{x} that has one is an error.

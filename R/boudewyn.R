@@ -128,6 +128,13 @@
   unname(bm + eq2[, "b_n"] + eq3)
 }
 
+# Stage models carry a stable identity, "<model>:<table set>" (attr "stageId"), so that
+# attributeStages() recognises the same model on both sides even when the closures differ.
+.withStageId <- function(id, fun) {
+  attr(fun, "stageId") <- id
+  fun
+}
+
 # ---- stage models -----------------------------------------------------------------------------
 
 # stem: AGB times the stemwood share of the biomass-keyed Tables 6_tb and 7_tb (CBMutils::biomPropAGB()).
@@ -135,7 +142,7 @@
 # curve at every biomass, with no caps: flagged low confidence.
 agbKeyedOn <- function(set = "nfi_current") {
   member <- "Stage model 'agbKeyed'"
-  function(x, tables) {
+  .withStageId(paste0("agbKeyed:", set), function(x, tables) {
     tb <- .needSet(tables, set, member)
     p6 <- .rowsByKey(x, tb$table6_tb, c("a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3"),
                      member, set, "table6_tb")
@@ -153,14 +160,14 @@ agbKeyedOn <- function(set = "nfi_current") {
     }
     attr(out, "lowConfidence") <- is.na(p7$biom_min) | is.na(p7$biom_max)
     out
-  }
+  })
 }
 
 # merch: CBMutils' propMerch() share of total stemwood, from tableMerch. A row with only `cap`
 # (a, b or k missing) gives the constant share `cap` and is flagged low confidence.
 tableMerchOn <- function(set = "tableMerch") {
   member <- "Stage model 'tableMerch'"
-  function(stem, x, tables) {
+  .withStageId(paste0("tableMerch:", set), function(stem, x, tables) {
     tm <- .needSet(tables, set, member)
     if (!"minAge" %in% names(tm)) { tm <- data.table::copy(tm); tm[, minAge := 0] }
     rows <- .rowsByKey(x, tm, c("a", "b", "k", "cap", "minAge"), member, set, "tableMerch")
@@ -179,7 +186,7 @@ tableMerchOn <- function(set = "tableMerch") {
     }
     attr(out, "lowConfidence") <- capOnly
     out
-  }
+  })
 }
 
 # CBMutils' propMerch() is not exported; reached through its namespace.
@@ -206,7 +213,7 @@ tableMerchOn <- function(set = "tableMerch") {
 # beyond the curve's reach gives 0 with a warning, flagged.
 eq23InverseOn <- function(set = "nfi_current") {
   member <- "Stage model 'eq23Inverse'"
-  function(stem, x, tables) {
+  .withStageId(paste0("eq23Inverse:", set), function(stem, x, tables) {
     tb <- .needSet(tables, set, member)
     pk <- .paramsByKey(x, tb, member, set, tables = "3-5")
     out <- numeric(length(stem))
@@ -235,13 +242,13 @@ eq23InverseOn <- function(set = "nfi_current") {
     }
     attr(out, "lowConfidence") <- low | unresolved
     out
-  }
+  })
 }
 
 # volume: inverse of equation 1 (CBMutils::b_mToM3()), flagged low confidence above Table 3 `volm`.
 eq1InverseOn <- function(set = "nfi_current") {
   member <- "Stage model 'eq1Inverse'"
-  function(merchStem, x, tables) {
+  .withStageId(paste0("eq1Inverse:", set), function(merchStem, x, tables) {
     t3 <- as.data.frame(.needSet(tables, set, member)$table3)
     kt <- .keyOf(t3)
     g <- .keyGroups(x)
@@ -259,7 +266,7 @@ eq1InverseOn <- function(set = "nfi_current") {
       low[idx] <- !is.na(volm) & vol[idx] > volm
     }
     data.table::data.table(vol = vol, lowConfidence = low)
-  }
+  })
 }
 
 # ---- whole-chain members ----------------------------------------------------------------------
@@ -269,7 +276,7 @@ eq1InverseOn <- function(set = "nfi_current") {
 # unchanged except that age is handled by the onset rule and AGB arrives in t/ha. Reports `stem`
 # and `merchStem` of the forward chain at the solved volume.
 .inverseChainOn <- function(set, name) {
-  function(x, tables) {
+  chain <- function(x, tables) {
     tb <- .needSet(tables, set, sprintf("Method '%s'", name))
     pk <- .paramsByKey(x, tb, sprintf("Method '%s'", name), set)
     n <- nrow(x)
@@ -316,6 +323,10 @@ eq1InverseOn <- function(set = "nfi_current") {
                       name, nUnresolved), call. = FALSE)
     data.table::data.table(vol = volOut, lowConfidence = lowOut, stem = stemOut, merchStem = merchOut)
   }
+  # Stage models for attributeStages(): equations 2-3 and 1 inverted on the same table set.
+  attr(chain, "attributionStages") <- list(merch = eq23InverseOn(set), volume = eq1InverseOn(set))
+  attr(chain, "stageId") <- paste0("inverseChain:", set)
+  chain
 }
 
 # Volume to biomass: the forward chain (CBMutils::m3ToAGB()) with its components. stem = b_m + b_n +

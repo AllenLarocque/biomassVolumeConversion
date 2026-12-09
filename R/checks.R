@@ -68,3 +68,9 @@
   }
   out
 }
+
+.checkMinMerchAge <- function(minMerchAge) {
+  if (!is.numeric(minMerchAge) || length(minMerchAge) != 1L || is.na(minMerchAge) || minMerchAge < 0)
+    stop("`minMerchAge` must be a single non-NA number >= 0.", call. = FALSE)
+  invisible(minMerchAge)
+}
