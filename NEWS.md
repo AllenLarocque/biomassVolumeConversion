@@ -19,3 +19,9 @@
   for four BC species, coverage of every member over all NFI keys, and, for every BC key, the
   largest and the smallest ratio `boudewynSplit` / `boudewynInverse`, with the AGB and stage of
   each (`data-raw/familySummary.R`).
+* Bug fix: `paramVersionOf()` now identifies every file of the `nfi_current` and `nfi_2007` sets
+  (the digest of the set's sorted `file:sha256` pairs in `tables$versions`), not only Table 3. An
+  edit to Table 6_tb or 7_tb, or to the 2007 Tables 4 to 7, used to leave `paramVersion` unchanged,
+  so cache keys built on it reused stale volumes. The format (`NFI-current@<8 hex>`,
+  `NFI-2007@<8 hex>`) is unchanged; the digits of existing versions change once. `tableMerch`
+  versions are unchanged.
