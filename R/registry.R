@@ -129,71 +129,75 @@ merchVolumeMethods <- function(direction = NULL) {
   Filter(function(m) identical(m$direction, direction), methods)
 }
 
-# Validates a method list and fills defaults. Stage and onset names are checked
-# against the registry at registration time.
 .methodFields <- c("onset", "stages", "chain", "tables", "label", "direction", "name")
 
-# `check` = FALSE (an already resolved "mvMethod" object) skips the registry lookups of onset and
-# stage names; a name that is no longer registered then errors when the method is called, naming
-# the method and the member.
-.normaliseMethod <- function(method, name = NULL, check = TRUE) {
+.isString <- function(v) is.character(v) && length(v) == 1L && !is.na(v)
+
+# Validates a method list (every field, naming the field in the error), checks that the onset and
+# stage names it refers to are registered (naming the method and the member), fills defaults, and
+# returns an "mvMethod" object.
+.normaliseMethod <- function(method, name = NULL) {
   who <- if (!is.null(name)) sprintf("method '%s'", name)
-  else if (is.character(method[["name"]]) && length(method[["name"]]) == 1L)
-    sprintf("method '%s'", method[["name"]])
-  else if (is.character(method[["label"]]) && length(method[["label"]]) == 1L)
-    sprintf("method '%s'", method[["label"]])
+  else if (.isString(method[["name"]])) sprintf("method '%s'", method[["name"]])
+  else if (.isString(method[["label"]])) sprintf("method '%s'", method[["label"]])
   else "method"
   if (!is.list(method)) stop(who, " must be a list.", call. = FALSE)
-  direction <- if (is.null(method$direction)) "toVolume" else method$direction
-  if (!is.character(direction) || length(direction) != 1L || !direction %in% .directions)
+  for (f in c("label", "name"))
+    if (!is.null(method[[f]]) && !.isString(method[[f]]))
+      stop(who, ": `", f, "` must be a single non-NA character string.", call. = FALSE)
+  direction <- if (is.null(method[["direction"]])) "toVolume" else method[["direction"]]
+  if (!.isString(direction) || !direction %in% .directions)
     stop(who, ": `direction` must be 'toVolume' or 'toBiomass'.", call. = FALSE)
-  method$direction <- direction
-  hasChain <- !is.null(method$chain)
-  hasStages <- !is.null(method$stages)
+  method[["direction"]] <- direction
+  if (!is.null(method[["tables"]]) && (!is.character(method[["tables"]]) || anyNA(method[["tables"]])))
+    stop(who, ": `tables` must be a character vector of table-set names.", call. = FALSE)
+  hasChain <- !is.null(method[["chain"]])
+  hasStages <- !is.null(method[["stages"]])
   if (hasChain && hasStages)
     stop(who, " must have either `chain` or `stages`, not both.", call. = FALSE)
   if (!hasChain && !hasStages)
     stop(who, " needs `stages` or `chain`.", call. = FALSE)
   if (direction == "toBiomass" && hasStages)
     stop(who, ": a 'toBiomass' method is whole-chain only (`chain`).", call. = FALSE)
-  if (hasChain && !is.function(method$chain))
+  if (hasChain && !is.function(method[["chain"]]))
     stop(who, ": `chain` must be a function.", call. = FALSE)
-  if (direction == "toVolume") {
-    if (is.null(method$onset)) method$onset <- "ageThreshold"
-    if (is.character(method$onset)) {
-      if (length(method$onset) != 1L || (check && !method$onset %in% names(.registry$onset)))
-        stop(who, ": onset rule '", paste(method$onset, collapse = "', '"),
-             "' is not registered.", call. = FALSE)
-    } else if (!is.function(method$onset)) {
-      stop(who, ": `onset` must be a registered name or a function.", call. = FALSE)
+  if (direction == "toVolume" || !is.null(method[["onset"]])) {
+    if (is.null(method[["onset"]])) method[["onset"]] <- "ageThreshold"
+    on <- method[["onset"]]
+    if (is.function(on)) {
+      # fine
+    } else if (.isString(on)) {
+      if (!on %in% names(.registry$onset))
+        stop(who, ": onset rule '", on, "' is not registered.", call. = FALSE)
+    } else {
+      stop(who, ": `onset` must be a single registered name or a function.", call. = FALSE)
     }
   }
   if (hasStages) {
-    if (!is.list(method$stages) || !setequal(names(method$stages), .stages))
+    sg <- method[["stages"]]
+    if (!is.list(sg) || length(sg) != length(.stages) || !setequal(names(sg), .stages))
       stop(who, ": `stages` must be a list with exactly `stem`, `merch` and `volume`.", call. = FALSE)
     for (s in .stages) {
-      st <- method$stages[[s]]
-      if (is.character(st)) {
-        if (length(st) != 1L || (check && !st %in% names(.registry[[s]])))
-          stop(who, ": ", s, " stage '", paste(st, collapse = "', '"), "' is not registered.",
-               call. = FALSE)
-      } else if (!is.function(st)) {
-        stop(who, ": the ", s, " stage must be a registered name or a function.", call. = FALSE)
-      }
+      st <- sg[[s]]
+      if (is.function(st)) next
+      if (!.isString(st))
+        stop(who, ": `stages$", s, "` must be a single registered name or a function.", call. = FALSE)
+      if (!st %in% names(.registry[[s]]))
+        stop(who, ": ", s, " stage '", st, "' is not registered.", call. = FALSE)
     }
   }
-  if (is.null(method$label)) method$label <- if (is.null(name)) "custom" else name
-  if (!is.null(method$tables)) method$tables <- as.character(method$tables)
+  if (is.null(method[["label"]])) method[["label"]] <- if (is.null(name)) "custom" else name
   class(method) <- "mvMethod"
   method
 }
 
 #' Resolve a method
 #'
-#' @param method A registered name, a method list, or a bare function. A plain list is read as one
-#'   method only when it has `stages` or `chain` and all its names are method fields (`onset`,
-#'   `stages`, `chain`, `tables`, `label`, `direction`, `name`); any other list is a list of methods
-#'   (comparison mode), whose element names are ignored. A bare function is a
+#' Resolves one method; the fields are validated and the stage and onset names it uses must be
+#' registered, else the error names the method, the field or the missing member.
+#'
+#' @param method One method: a registered name, a method list (it must have `stages` or `chain`; see
+#'   [registerMerchVolumeMethod()]), an `"mvMethod"` object, or a bare function. A bare function is a
 #'   whole-chain method labelled `attr(fun, "label")`, or `"custom"` when it has none; its direction
 #'   is `attr(fun, "direction")` when set, else `"toVolume"`.
 #' @return A method object (class `"mvMethod"`): a list with `name`, `direction`, `onset`, `stages` or `chain`, `tables`
@@ -206,6 +210,7 @@ merchVolumeMethod <- function(method) {
     if (is.null(m))
       stop(sprintf("No method named '%s' is registered (see merchVolumeMethods()).", method),
            call. = FALSE)
+    m <- .normaliseMethod(m, name = method)
     m$name <- method
     return(m)
   }
@@ -220,7 +225,7 @@ merchVolumeMethod <- function(method) {
     return(m)
   }
   if (is.list(method)) {
-    m <- .normaliseMethod(method, check = !inherits(method, "mvMethod"))
+    m <- .normaliseMethod(method)
     if (is.null(m$name)) m$name <- m$label
     return(m)
   }

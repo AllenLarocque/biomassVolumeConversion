@@ -42,7 +42,12 @@
 #'   the caller sums volumes.
 #' @param method A registered method name, a method list, a bare function (a whole-chain method
 #'   `function(x, tables)`), or a vector or list of these. More than one method is comparison mode:
-#'   one block of rows per method, in the order given.
+#'   one block of rows per method, in the order given. A plain list is read as ONE method only when
+#'   it has `stages` or `chain` and every name is a method field (`onset`, `stages`, `chain`,
+#'   `tables`, `label`, `direction`, `name`); any other list is a comparison list, resolved element
+#'   by element (registered name, `merchVolumeMethod()` object, method-shaped list or bare function)
+#'   and its element names are ignored, so `merchVolumeMethods()` can be passed or subset directly.
+#'   The fields of a method-shaped list are validated, and the error names the field.
 #' @param tables Table sets passed to the methods (or `NULL`).
 #' @param minMerchAge Minimum age for merchantable volume, passed to the onset rule.
 #' @param intermediates Also return `stem` and `merchStem` (t/ha)?
@@ -92,7 +97,6 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
   k <- length(idx)
   if (k > 0L) {
     xs <- .subsetRows(x, idx)
-    data.table::set(xs, j = "AGB", value = AGB[idx])
     data.table::set(xs, j = ".mvRow", value = seq_len(k))
     if (!is.null(m$chain)) {
       res <- .alignRows(m$chain(xs, tables), k, m)

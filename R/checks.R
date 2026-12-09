@@ -47,11 +47,15 @@
 .alignRows <- function(res, k, m) {
   if (!is.data.frame(res) || !".mvRow" %in% names(res)) return(res)
   r <- res[[".mvRow"]]
-  if (length(r) != k || anyNA(match(seq_len(k), r)) || anyDuplicated(r))
+  if (!is.numeric(r) || length(r) != k || anyNA(r) || any(r != round(r)))
+    stop(sprintf("Method '%s': the `.mvRow` column it returned must be the whole-number ids it received.",
+                 m$name), call. = FALSE)
+  r <- as.integer(r)
+  idx <- match(seq_len(k), r)
+  if (anyNA(idx) || anyDuplicated(r))
     stop(sprintf("Method '%s': the `.mvRow` column it returned does not match the rows it received.",
                  m$name), call. = FALSE)
-  if (identical(as.integer(r), seq_len(k))) return(res)
-  idx <- match(seq_len(k), r)
+  if (identical(idx, seq_len(k))) return(res)
   tabFlag <- attr(res, "lowConfidence")
   volFlag <- attr(res[["vol"]], "lowConfidence")
   out <- .subsetRows(res, idx)

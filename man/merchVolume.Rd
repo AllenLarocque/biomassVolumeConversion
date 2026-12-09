@@ -19,7 +19,12 @@ the caller sums volumes.}
 
 \item{method}{A registered method name, a method list, a bare function (a whole-chain method
 \verb{function(x, tables)}), or a vector or list of these. More than one method is comparison mode:
-one block of rows per method, in the order given.}
+one block of rows per method, in the order given. A plain list is read as ONE method only when
+it has \code{stages} or \code{chain} and every name is a method field (\code{onset}, \code{stages}, \code{chain},
+\code{tables}, \code{label}, \code{direction}, \code{name}); any other list is a comparison list, resolved element
+by element (registered name, \code{merchVolumeMethod()} object, method-shaped list or bare function)
+and its element names are ignored, so \code{merchVolumeMethods()} can be passed or subset directly.
+The fields of a method-shaped list are validated, and the error names the field.}
 
 \item{tables}{Table sets passed to the methods (or \code{NULL}).}
 

@@ -7,10 +7,8 @@
 merchVolumeMethod(method)
 }
 \arguments{
-\item{method}{A registered name, a method list, or a bare function. A plain list is read as one
-method only when it has \code{stages} or \code{chain} and all its names are method fields (\code{onset},
-\code{stages}, \code{chain}, \code{tables}, \code{label}, \code{direction}, \code{name}); any other list is a list of methods
-(comparison mode), whose element names are ignored. A bare function is a
+\item{method}{One method: a registered name, a method list (it must have \code{stages} or \code{chain}; see
+\code{\link[=registerMerchVolumeMethod]{registerMerchVolumeMethod()}}), an \code{"mvMethod"} object, or a bare function. A bare function is a
 whole-chain method labelled \code{attr(fun, "label")}, or \code{"custom"} when it has none; its direction
 is \code{attr(fun, "direction")} when set, else \code{"toVolume"}.}
 }
@@ -19,5 +17,6 @@ A method object (class \code{"mvMethod"}): a list with \code{name}, \code{direct
 and \code{label}. \code{name} is the registered name, or the label for an unregistered method.
 }
 \description{
-Resolve a method
+Resolves one method; the fields are validated and the stage and onset names it uses must be
+registered, else the error names the method, the field or the missing member.
 }

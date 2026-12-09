@@ -168,7 +168,7 @@ test_that("registration is validated and ageThreshold is built in", {
   expect_error(registerMerchVolumeMethod("m", list(chain = identity, stages = list())), "both|either")
   expect_error(registerMerchVolumeMethod("m", list(onset = "noSuchOnset", chain = identity)), "noSuchOnset")
   expect_error(merchVolumeMethod("noSuchMethod"), "noSuchMethod")
-  expect_error(registerMerchVolumeMethod("m", list(chain = identity, direction = "toBiomass", stages = NULL, onset = "x")), NA)
+  expect_error(registerMerchVolumeMethod("m", list(chain = identity, direction = "toBiomass", stages = NULL)), NA)
   unregisterMerchVolumeMember("method", "m")
 })
 
@@ -438,6 +438,78 @@ test_that("callbacks receive input with its data.table key", {
   z <- data.table::data.table(vol = c(5, 10), canfi_species = c(101L, 204L), juris_id = "BC", ecozone = 9L)
   data.table::setkey(z, canfi_species)
   expect_equal(standBiomass(z, g)$AGB, c(5, 20))
+})
+
+test_that(".mvRow must be whole-number ids; factor ids are rejected, doubles are accepted", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData()[c(1, 3)]   # AGB 100, 40, both active
+  mk <- function(conv, lab) {
+    f <- function(x, tables) {
+      data.table::data.table(vol = 0.8 * x$AGB, lowConfidence = FALSE, stem = x$AGB,
+                             merchStem = x$AGB, .mvRow = conv(x$.mvRow))[.N:1]
+    }
+    attr(f, "label") <- lab; f
+  }
+  expect_error(merchVolume(x, mk(function(i) factor(i, levels = rev(unique(i))), "facId")), "facId.*mvRow")
+  expect_error(merchVolume(x, mk(as.character, "chrId")), "chrId.*mvRow")
+  expect_error(merchVolume(x, mk(function(i) i + 0.5, "fracId")), "fracId.*mvRow")
+  out <- merchVolume(x, mk(as.numeric, "dblId"))
+  expect_equal(out$vol, c(80, 32))
+})
+
+test_that("a three-row cycle in .mvRow is undone (forward permutation, flags follow)", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData()[c(1, 1, 3, 3)]; x[, AGB := c(100, 60, 40, 10)]
+  f <- function(x, tables) {
+    ord <- c(2L, 3L, 1L, 4L)
+    r <- data.table::data.table(vol = 0.8 * x$AGB, lowConfidence = FALSE, stem = x$AGB,
+                                merchStem = x$AGB, .mvRow = x$.mvRow)[ord]
+    attr(r, "lowConfidence") <- (x$AGB > 50)[ord]; r
+  }
+  attr(f, "label") <- "cycle"
+  out <- merchVolume(x, f)
+  expect_equal(out$vol, 0.8 * c(100, 60, 40, 10))
+  expect_equal(out$lowConfidence, c(TRUE, TRUE, FALSE, FALSE))
+})
+
+test_that("input keyed on AGB keeps its key in callbacks", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData()[AGB > 0]; data.table::setkey(x, AGB)
+  lookup <- data.table::data.table(AGB = c(40, 100), mult = c(3, 1))
+  f <- function(x, tables) {
+    r <- x[lookup]
+    data.table::data.table(vol = r$AGB * r$mult, lowConfidence = FALSE, stem = r$AGB, merchStem = r$AGB)
+  }
+  attr(f, "label") <- "aggKey"
+  out <- merchVolume(x, f)
+  expect_equal(out$vol[out$AGB == 40], 120)
+  expect_equal(out$vol[out$AGB == 100 & out$age == 50], 100)
+})
+
+test_that("fields of a method-shaped list are validated, naming the field", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  f <- function(x, tables) data.table::data.table(vol = x$AGB, lowConfidence = FALSE,
+                                                  stem = x$AGB, merchStem = x$AGB)
+  expect_error(merchVolume(toyData(), list(chain = f, label = 1L)), "`label`")
+  expect_error(merchVolume(toyData(), list(chain = f, name = c("one", "two"))), "`name`")
+  expect_error(merchVolume(toyData(), list(chain = f, label = NA_character_)), "`label`")
+  expect_error(merchVolume(toyData(), list(chain = f, onset = 1)), "`onset`")
+  expect_error(merchVolume(toyData(), list(chain = f, onset = c("a", "b"))), "`onset`")
+  expect_error(merchVolume(toyData(), list(chain = f, tables = 1)), "`tables`")
+  expect_error(merchVolume(toyData(), list(chain = f, direction = c("toVolume", "toBiomass"))), "`direction`")
+  expect_error(merchVolume(toyData(), list(stages = list(stem = "toyStem", merch = "toyMerch"))), "`stages`")
+  expect_error(merchVolume(toyData(), list(stages = list(stem = "toyStem", merch = "toyMerch", volume = 1))),
+               "stages\\$volume")
+  expect_error(merchVolume(toyData(), list(chain = 1)), "`chain`")
+})
+
+test_that("a missing member is reported before rows are processed, even for inactive input", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  m <- merchVolumeMethod("toySplit")
+  unregisterMerchVolumeMember("stem", "toyStem")
+  x <- toyData(); x$age <- 0L
+  expect_error(merchVolume(x, m), "toySplit.*stem.*toyStem")
+  expect_error(merchVolume(x, "toySplit"), "toySplit.*stem.*toyStem")
 })
 
 test_that("a caller-supplied .mvRow column is an error", {
