@@ -26,3 +26,9 @@
   `NFI-2007@<8 hex>`) is unchanged; the digits of existing versions change once. `tableMerch`
   versions are unchanged. An NFI set with an incomplete entry in `tables$versions` (a missing file
   name, an `NA` or empty SHA-256, or no `file` or `sha256` column) has version `NA_character_`.
+* Bug fix: the 2007 tables (`nfi_2007`) code Yukon `YK`; callers and the current tables use `YT`, so
+  no Yukon key reached the 2007 tables in `boudewynInverse2007` and `boudewynForward2007`. On load,
+  `YK` now becomes `YT`, next to the existing `NF` to `NL` mapping. The 2007 Table 5 has no Yukon
+  rows, so Yukon keys convert only in ecozones that NT covers in Table 5 (through the NT substitute
+  of `CBMutils::boudewynParamsM3()`); the others still stop at Table 5. A caller passing `"YK"` to
+  these members now gets "no parameters".

@@ -234,3 +234,55 @@ test_that("an NFI set whose versions lack the file or sha256 column has no versi
                                                          sha256 = "abc")), "nfi_current"),
                "^NFI-current@[0-9a-f]{8}$")
 })
+
+test_that("the 2007 tables' Yukon code YK is read as YT; YT keys convert where Table 5 has NT rows", {
+  # Fixture shaped like the 2007 set: Yukon rows coded YK in Tables 3, 4, 6 and 7 (white spruce,
+  # ecozones 4 and 12, copied from BC 9); Table 5 has no Yukon rows, and an NT row for class 1
+  # (spruce) at ecozone 4 only (copied from BC 9). CBMutils::boudewynParamsM3() uses NT's Table 5
+  # rows for Yukon at the same ecozone.
+  add <- list(
+    appendix2_table3_v2.csv = c("^BC,9,105,", "YK,4,105,", "YK,12,105,"),
+    appendix2_table4_v2.csv = c("^BC,9,105,", "YK,4,105,", "YK,12,105,"),
+    appendix2_table6_v2.csv = c("^BC,9,105,", "YK,4,105,", "YK,12,105,"),
+    appendix2_table7_v2.csv = c("^BC,9,105,", "YK,4,105,", "YK,12,105,"),
+    appendix2_table5_v2.csv = c("^BC,9,1,", "NT,4,1,"))
+  d <- fixtureDir()
+  for (f in names(add)) {
+    lines <- fixtureCsv[[f]]
+    row <- grep(add[[f]][1], lines, value = TRUE)
+    expect_length(row, 1L)
+    writeLines(c(lines, vapply(add[[f]][-1], function(to) sub(add[[f]][1], to, row), "")),
+               file.path(d, f))
+  }
+  src <- biomassVolumeConversion:::.tableSources
+  tb <- biomassVolumeConversion:::.readTableSets(
+    list(nfi_2007 = stats::setNames(file.path(d, src$nfi_2007), names(src$nfi_2007))))
+  for (t in paste0("table", c(3, 4, 6, 7))) {
+    j <- tb$nfi_2007[[t]]$juris_id
+    expect_false("YK" %in% j, info = t)
+    expect_identical(sum(j == "YT"), 2L, info = t)
+  }
+  expect_false(any(c("YK", "YT") %in% tb$nfi_2007$table5$juris_id))
+  expect_identical(tb$nfi_2007$table3[juris_id == "YT", genus], c(1L, 1L))
+
+  # ecozone 4: Table 5 through NT 4, a copy of BC 9, so the same volumes as BC 9
+  yt <- data.table::data.table(canfi_species = 105L, juris_id = "YT", ecozone = 4L,
+                               AGB = c(30, 70), age = 100L)
+  bc <- data.table::copy(yt)[, `:=`(juris_id = "BC", ecozone = 9L)]
+  vYT <- merchVolume(yt, "boudewynInverse2007", tables = tb)$vol
+  expect_true(all(vYT > 0))
+  expect_equal(vYT, merchVolume(bc, "boudewynInverse2007", tables = tb)$vol)
+  s <- data.table::data.table(canfi_species = 105L, juris_id = "YT", ecozone = 4L, vol = vYT)
+  expect_equal(standBiomass(s, "boudewynForward2007", tables = tb)$AGB, c(30, 70), tolerance = 1e-6)
+
+  # ecozone 12: NT has no Table 5 row there, so the key still stops, at Table 5
+  y12 <- data.table::copy(yt)[, ecozone := 12L]
+  expect_error(merchVolume(y12, "boudewynInverse2007", tables = tb),
+               "105/YT/12.*Table 5 parameters for genus 1, juris_id NT, ecozone 12")
+  expect_error(standBiomass(data.table::copy(s)[, ecozone := 12L], "boudewynForward2007", tables = tb),
+               "105/YT/12.*Table 5 parameters for genus 1, juris_id NT, ecozone 12")
+
+  # the 2007 code itself is no longer a key
+  expect_error(merchVolume(data.table::copy(yt)[, juris_id := "YK"], "boudewynInverse2007", tables = tb),
+               "no parameters in table set 'nfi_2007'.*105/YK/4")
+})
