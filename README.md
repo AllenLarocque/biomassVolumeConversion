@@ -50,7 +50,7 @@ requested methods need:
 * `tableMerch`: the merchantable-share parameters used by LandRCBM (a Google Drive file).
 
 It records the SHA-256 of every file. Each result carries a `paramVersion` such as
-`NFI-current@a59eb360;tableMerch@47981475`, so a consumer can put it in its cache keys and a change
+`NFI-current@c73119bb;tableMerch@47981475`, so a consumer can put it in its cache keys and a change
 of tables cannot pass unnoticed.
 
 ## Volume basis

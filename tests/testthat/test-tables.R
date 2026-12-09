@@ -24,8 +24,13 @@ test_that("merchVolumeTables records SHA-256 per file and loads only the sets th
   expect_setequal(tb$versions$file, current)
   expect_true(all(tb$versions$set == "nfi_current"))
   expect_identical(tb$versions$sha256, vapply(file.path(d, tb$versions$file), sha, "", USE.NAMES = FALSE))
-  expect_identical(attr(tb, "paramVersion"),
-                   c(nfi_current = paste0("NFI-current@", substr(sha(file.path(d, "appendix2_table3.csv")), 1, 8))))
+  # the version identifies all seven files: the digest of the sorted file:sha256 pairs
+  setDigest <- function(files) {
+    pairs <- sort(paste0(files, ":", vapply(file.path(d, files), sha, "", USE.NAMES = FALSE)),
+                  method = "radix")
+    substr(digest::digest(paste(pairs, collapse = "\n"), algo = "sha256", serialize = FALSE), 1, 8)
+  }
+  expect_identical(attr(tb, "paramVersion"), c(nfi_current = paste0("NFI-current@", setDigest(current))))
   expect_identical(paramVersionOf(tb, "nfi_current"), attr(tb, "paramVersion")[["nfi_current"]])
   expect_identical(paramVersionOf(tb, "nfi_2007"), NA_character_)
 
@@ -34,7 +39,7 @@ test_that("merchVolumeTables records SHA-256 per file and loads only the sets th
   expect_setequal(names(tb07$nfi_2007), paste0("table", 3:7))
   expect_match(paramVersionOf(tb07, "nfi_2007"), "^NFI-2007@[0-9a-f]{8}$")
   expect_identical(substr(paramVersionOf(tb07, "nfi_2007"), 10, 17),
-                   substr(sha(file.path(d, "appendix2_table3_v2.csv")), 1, 8))
+                   setDigest(paste0("appendix2_table", 3:7, "_v2.csv")))
 })
 
 test_that("tableMerch is taken from the argument (a path or a table), with minAge 0", {
@@ -131,4 +136,101 @@ test_that("the version of a tableMerch given as a table does not depend on how i
   b <- merchVolumeTables("boudewynSplit", dir = d, tableMerch = utils::read.csv(mpath))
   expect_identical(paramVersionOf(a, "tableMerch"), paramVersionOf(b, "tableMerch"))
   expect_match(paramVersionOf(a, "tableMerch"), "^tableMerch@[0-9a-f]{8}$")
+})
+
+# The tables object built from the fixture files, after `edit(lines)` changes the lines of `file`.
+fixtureTablesEdited <- function(file = NULL, edit = identity) {
+  d <- fixtureDir()
+  if (!is.null(file)) writeLines(edit(fixtureCsv[[file]]), file.path(d, file))
+  src <- biomassVolumeConversion:::.tableSources
+  paths <- lapply(src, function(files) stats::setNames(file.path(d, files), names(files)))
+  biomassVolumeConversion:::.readTableSets(paths)
+}
+
+test_that("paramVersionOf identifies every file of a set, not only Table 3", {
+  base <- fixtureTablesEdited()
+  # identical files give identical versions (also from another folder)
+  again <- fixtureTablesEdited()
+  for (s in c("nfi_current", "nfi_2007", "tableMerch"))
+    expect_identical(paramVersionOf(again, s), paramVersionOf(base, s), info = s)
+  expect_match(paramVersionOf(base, "nfi_current"), "^NFI-current@[0-9a-f]{8}$")
+  expect_match(paramVersionOf(base, "nfi_2007"), "^NFI-2007@[0-9a-f]{8}$")
+  expect_match(paramVersionOf(base, "tableMerch"), "^tableMerch@[0-9a-f]{8}$")
+
+  # one 6_tb coefficient (read by boudewynSplit) changes the current set's version only
+  tb6 <- fixtureTablesEdited("appendix2_table6_tb.csv",
+                             function(l) sub("^BC,9,105,PICE,GLA,,-1.636758", "BC,9,105,PICE,GLA,,-1.5", l))
+  expect_false(identical(paramVersionOf(tb6, "nfi_current"), paramVersionOf(base, "nfi_current")))
+  expect_match(paramVersionOf(tb6, "nfi_current"), "^NFI-current@[0-9a-f]{8}$")
+  expect_identical(paramVersionOf(tb6, "nfi_2007"), paramVersionOf(base, "nfi_2007"))
+  expect_identical(attr(tb6, "paramVersion")[["nfi_current"]], paramVersionOf(tb6, "nfi_current"))
+
+  # one 2007 Table 5 row changes the 2007 set's version only
+  tb5 <- fixtureTablesEdited("appendix2_table5_v2.csv",
+                             function(l) sub("^AB,9,1,650,32,11.55899", "AB,9,1,650,32,12", l))
+  expect_false(identical(paramVersionOf(tb5, "nfi_2007"), paramVersionOf(base, "nfi_2007")))
+  expect_match(paramVersionOf(tb5, "nfi_2007"), "^NFI-2007@[0-9a-f]{8}$")
+  expect_identical(paramVersionOf(tb5, "nfi_current"), paramVersionOf(base, "nfi_current"))
+})
+
+test_that("an NFI version is the digest of the set's sorted file:sha256 pairs", {
+  tb <- fixtureTablesEdited()
+  v <- tb$versions
+  for (s in c("nfi_current", "nfi_2007")) {
+    vs <- v[v$set == s]
+    pairs <- sort(paste0(vs$file, ":", vs$sha256), method = "radix")
+    h <- digest::digest(paste(pairs, collapse = "\n"), algo = "sha256", serialize = FALSE)
+    pre <- c(nfi_current = "NFI-current", nfi_2007 = "NFI-2007")[[s]]
+    expect_identical(paramVersionOf(tb, s), paste0(pre, "@", substr(h, 1, 8)), info = s)
+  }
+  # the row order of `versions` does not matter
+  tb2 <- tb
+  tb2$versions <- tb$versions[rev(seq_len(nrow(tb$versions)))]
+  expect_identical(paramVersionOf(tb2, "nfi_current"), paramVersionOf(tb, "nfi_current"))
+  # a different subset of files recorded gives a different version
+  tb3 <- tb
+  tb3$versions <- tb$versions[!(tb$versions$set == "nfi_current" &
+                                  tb$versions$file == "appendix2_table7_tb.csv")]
+  expect_false(identical(paramVersionOf(tb3, "nfi_current"), paramVersionOf(tb, "nfi_current")))
+})
+
+test_that("an NFI set with an incomplete file:sha256 pair in versions has no version", {
+  tb <- fixtureTablesEdited()
+  cur <- which(tb$versions$set == "nfi_current")
+  broken <- function(col, value) {
+    b <- tb
+    b$versions <- data.table::copy(tb$versions)
+    data.table::set(b$versions, i = cur[2], j = col, value = value)
+    b
+  }
+  expect_identical(paramVersionOf(broken("sha256", NA_character_), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("sha256", ""), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("file", NA_character_), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("file", ""), "nfi_current"), NA_character_)
+  # the other set keeps its version
+  expect_identical(paramVersionOf(broken("sha256", NA_character_), "nfi_2007"),
+                   paramVersionOf(tb, "nfi_2007"))
+  # a deliberate subset whose pairs are complete still gets a version
+  sub <- tb
+  sub$versions <- tb$versions[-cur[2]]
+  expect_match(paramVersionOf(sub, "nfi_current"), "^NFI-current@[0-9a-f]{8}$")
+})
+
+test_that("an NFI set whose versions lack the file or sha256 column has no version", {
+  tb <- fixtureTablesEdited()
+  for (col in c("file", "sha256")) {
+    b <- tb
+    b$versions <- data.table::copy(tb$versions)[, (col) := NULL]
+    expect_identical(paramVersionOf(b, "nfi_current"), NA_character_, info = col)
+    expect_identical(paramVersionOf(b, "nfi_2007"), NA_character_, info = col)
+  }
+  # a plain data.frame, as a hand-built object would be
+  expect_identical(paramVersionOf(list(versions = data.frame(set = "nfi_current", sha256 = "abc")),
+                                  "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(list(versions = data.frame(set = "nfi_2007", file = "a.csv")),
+                                  "nfi_2007"), NA_character_)
+  # complete hand-built entries still get a version
+  expect_match(paramVersionOf(list(versions = data.frame(set = "nfi_current", file = "a.csv",
+                                                         sha256 = "abc")), "nfi_current"),
+               "^NFI-current@[0-9a-f]{8}$")
 })

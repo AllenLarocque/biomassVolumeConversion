@@ -12,12 +12,26 @@ paramVersionOf(tables, set)
 \item{set}{One of \code{"nfi_current"}, \code{"nfi_2007"}, \code{"tableMerch"}.}
 }
 \value{
-A string; \code{NA_character_} when the set was not loaded.
+A string; \code{NA_character_} when the set was not loaded, or (\code{nfi_current},
+\code{nfi_2007}) when an entry of the set in \code{tables$versions} is incomplete.
 }
 \description{
 The version string recorded in \code{paramVersion} and in consumers' cache keys:
-\verb{NFI-current@<8 hex>} and \verb{NFI-2007@<8 hex>} (the first 8 hexadecimal digits of the SHA-256 of
-that set's Table 3 file) and \verb{tableMerch@<8 hex>} (of \code{merchantabilityParams.csv}, or of the
-normalised table when it was given as a table). The full SHA-256 of every file is in
-\code{tables$versions}.
+\verb{NFI-current@<8 hex>}, \verb{NFI-2007@<8 hex>} and \verb{tableMerch@<8 hex>}.
+}
+\details{
+For \code{nfi_current} and \code{nfi_2007} the 8 hexadecimal digits identify every file of the set: they
+are the first 8 of the SHA-256 of the set's \code{"<file>:<sha256>"} pairs from \code{tables$versions},
+sorted (C-locale order) and joined with newlines. So an edit to any file of the set (e.g.
+Table 6_tb, which \code{boudewynSplit} reads, or the 2007 Table 5) gives a new version. Exactly the
+files recorded in \code{tables$versions} for the set are hashed: \code{\link[=merchVolumeTables]{merchVolumeTables()}} always loads
+and records every file of a set, whichever methods asked for it, so its versions depend only on
+the file contents; a tables object recording a different subset of a set's files has a
+different version. If any recorded entry of the set lacks its file name or SHA-256 (\code{NA},
+empty, or \code{tables$versions} has no \code{file} or \code{sha256} column), the version is \code{NA_character_}.
+
+For \code{tableMerch} they are the first 8 of the SHA-256 of \code{merchantabilityParams.csv}, or of the
+normalised table when it was given as a table.
+
+The full SHA-256 of every file is in \code{tables$versions}.
 }

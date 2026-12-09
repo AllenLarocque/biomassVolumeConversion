@@ -255,14 +255,27 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
 #' Parameter version of a table set
 #'
 #' The version string recorded in `paramVersion` and in consumers' cache keys:
-#' `NFI-current@<8 hex>` and `NFI-2007@<8 hex>` (the first 8 hexadecimal digits of the SHA-256 of
-#' that set's Table 3 file) and `tableMerch@<8 hex>` (of `merchantabilityParams.csv`, or of the
-#' normalised table when it was given as a table). The full SHA-256 of every file is in
-#' `tables$versions`.
+#' `NFI-current@<8 hex>`, `NFI-2007@<8 hex>` and `tableMerch@<8 hex>`.
+#'
+#' For `nfi_current` and `nfi_2007` the 8 hexadecimal digits identify every file of the set: they
+#' are the first 8 of the SHA-256 of the set's `"<file>:<sha256>"` pairs from `tables$versions`,
+#' sorted (C-locale order) and joined with newlines. So an edit to any file of the set (e.g.
+#' Table 6_tb, which `boudewynSplit` reads, or the 2007 Table 5) gives a new version. Exactly the
+#' files recorded in `tables$versions` for the set are hashed: [merchVolumeTables()] always loads
+#' and records every file of a set, whichever methods asked for it, so its versions depend only on
+#' the file contents; a tables object recording a different subset of a set's files has a
+#' different version. If any recorded entry of the set lacks its file name or SHA-256 (`NA`,
+#' empty, or `tables$versions` has no `file` or `sha256` column), the version is `NA_character_`.
+#'
+#' For `tableMerch` they are the first 8 of the SHA-256 of `merchantabilityParams.csv`, or of the
+#' normalised table when it was given as a table.
+#'
+#' The full SHA-256 of every file is in `tables$versions`.
 #'
 #' @param tables A tables object from [merchVolumeTables()].
 #' @param set One of `"nfi_current"`, `"nfi_2007"`, `"tableMerch"`.
-#' @return A string; `NA_character_` when the set was not loaded.
+#' @return A string; `NA_character_` when the set was not loaded, or (`nfi_current`,
+#'   `nfi_2007`) when an entry of the set in `tables$versions` is incomplete.
 #' @export
 paramVersionOf <- function(tables, set) {
   if (!.isString(set) || !set %in% names(.versionPrefix))
@@ -271,10 +284,20 @@ paramVersionOf <- function(tables, set) {
   v <- tables$versions
   if (is.null(v) || !set %in% v$set) return(NA_character_)
   # plain vectors: inside data.table's [ ], `set` would be read as the column
-  use <- v$set == set
-  if (set != "tableMerch") use <- use & v$file %in% .tableSources[[set]][["table3"]]
-  sha <- v$sha256[which(use)]
+  use <- which(v$set == set)
+  sha <- v$sha256[use]
   if (length(sha) == 0L) return(NA_character_)
+  if (set != "tableMerch") {
+    # every file of the set: a digest of its sorted file:sha256 pairs; an incomplete pair (file
+    # contents unknown, or a missing `file`/`sha256` column) gives no version rather than one that
+    # looks valid. [[ ]]: exact column names
+    f <- as.character(v[["file"]][use])
+    sha <- as.character(v[["sha256"]][use])
+    if (length(f) != length(use) || length(sha) != length(use) ||
+        anyNA(f) || anyNA(sha) || any(!nzchar(f)) || any(!nzchar(sha))) return(NA_character_)
+    pairs <- sort(paste0(f, ":", sha), method = "radix")
+    sha <- digest::digest(paste(pairs, collapse = "\n"), algo = "sha256", serialize = FALSE)
+  }
   paste0(.versionPrefix[[set]], "@", substr(sha[1], 1L, 8L))
 }
 
