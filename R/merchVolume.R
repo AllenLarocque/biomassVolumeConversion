@@ -103,7 +103,8 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
                     paste0("'", unique(vapply(methods[naOnset > 0L], function(m) m$name, "")), "'",
                            collapse = ", ")), call. = FALSE)
   out <- if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
-  if (length(failures)) data.table::setattr(out, "failures", data.table::rbindlist(failures))
+  data.table::setattr(out, "failures",
+                      if (length(failures)) data.table::rbindlist(failures) else NULL)
   out
 }
 

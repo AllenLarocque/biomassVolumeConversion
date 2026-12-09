@@ -26,15 +26,18 @@
 
 .reWarn <- function(ws) for (w in ws) warning(w)
 
-# Re-issues held warnings once per distinct message; a message given more than once says how many
-# times (once per key in the key-by-key pass).
-.reWarnCounted <- function(ws) {
+# Re-issues the warnings held during the key-by-key pass once per distinct message. `keys` gives the
+# retry key of each warning; a message given for more than one key says for how many distinct keys.
+# The re-issued condition is the first occurrence (class and fields kept), its message extended.
+.reWarnCounted <- function(ws, keys) {
   if (!length(ws)) return(invisible())
   msgs <- vapply(ws, conditionMessage, character(1))
   for (u in unique(msgs)) {
-    n <- sum(msgs == u)
-    if (n == 1L) warning(ws[[match(u, msgs)]])
-    else warning(sprintf("%s (given for %d keys)", u, n), call. = FALSE)
+    i <- which(msgs == u)
+    w <- ws[[i[1L]]]
+    nk <- length(unique(keys[i]))
+    if (nk > 1L) w$message <- sprintf("%s (given for %d keys)", u, nk)
+    warning(w)
   }
   invisible()
 }
@@ -60,6 +63,7 @@
   naOnset <- 0L
   failed <- errs <- character()
   held <- list()
+  heldKeys <- character()
   if (length(g) == 1L) {
     # one key: the whole call was the key's own call
     failed <- names(g)
@@ -69,6 +73,7 @@
       idx <- g[[k]]
       rk <- .tryHeld(.merchVolumeOne(m, .subsetRows(x, idx), tables, minMerchAge, intermediates))
       held <- c(held, rk$warnings)
+      heldKeys <- c(heldKeys, rep(k, length(rk$warnings)))
       if (!rk$ok) {
         failed <- c(failed, k)
         errs <- c(errs, conditionMessage(rk$error))
@@ -81,7 +86,7 @@
       naOnset <- naOnset + rk$value$naOnset
     }
   }
-  .reWarnCounted(held)
+  .reWarnCounted(held, heldKeys)
   nk <- length(g)
   nf <- length(failed)
   if (nf > 0L) {
@@ -254,8 +259,10 @@ attributeStages <- function(x, from, to, tables = NULL, minMerchAge = 15L,
   if (k > 0L) {
     xs <- .subsetRows(x, idx)
     data.table::set(xs, j = ".mvRow", value = seq_len(k))
-    fs$run <- .runRows(fm, xs, tables)
-    ts$run <- .runRows(tm, xs, tables)
+    # every run and every mixed stage call gets its own copy of the working table, so that edits a
+    # member makes to `x` by reference cannot reach another path
+    fs$run <- .runRows(fm, data.table::copy(xs), tables)
+    ts$run <- .runRows(tm, data.table::copy(xs), tables)
     lowMix <- logical(k)
     # Volume with a's stem output, b's merch model and c's volume model, reusing outputs already
     # computed wherever the model and its input are those of a run.
@@ -266,14 +273,14 @@ attributeStages <- function(x, from, to, tables = NULL, minMerchAge = 15L,
       } else if (.sameModel(a$stem, b$stem)) {
         M <- b$run$merch; d <- b
       } else {
-        M <- .runMerch(b$merch, a$run$stem, xs, tables, b$m)
+        M <- .runMerch(b$merch, a$run$stem, data.table::copy(xs), tables, b$m)
         lowMix <<- lowMix | .lowFlag(attr(M, "lowConfidence"), k, b$m)
       }
       if (!is.null(d)) {
         if (.sameModel(c$volume, d$volume)) return(d$run$vol)
         if (.sameModel(c$stem, d$stem) && .sameModel(c$merch, d$merch)) return(c$run$vol)
       }
-      v <- .runVolume(c$volume, M, xs, tables, c$m)
+      v <- .runVolume(c$volume, M, data.table::copy(xs), tables, c$m)
       lowMix <<- lowMix | v$low
       v$vol
     }

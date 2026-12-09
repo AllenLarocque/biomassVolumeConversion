@@ -375,3 +375,99 @@ test_that("attributeStages: onset compared after resolving, input warnings once,
   expect_equal(a[step == "stem"]$lowConfidence, lowH | merchVolume(x, "boudewynInverse", tables = tb)$lowConfidence |
                  merchVolume(x, "boudewynSplit", tables = tb)$lowConfidence)
 })
+
+test_that("exact-1 invariants hold at the edges of the inverse's ambiguous range (105/BC/9)", {
+  tb <- fixtureTables()
+  p <- CBMutils::boudewynParamsM3(105L, "BC", 9L, tb$nfi_current[paste0("table", 3:7)])
+  # the solver's ambiguity flag; one solver call per vector (each call costs ~0.4 s)
+  ambV <- function(B) suppressMessages(CBMutils::AGBtoM3(B, p))$ambiguous %in% TRUE
+  grid <- seq(55, 70, by = 0.01)
+  flags <- ambV(grid)
+  sw <- which(diff(flags) != 0)
+  expect_length(sw, 2L)   # one ambiguous interval on the fixtures
+  # refine both switch points together: 100 sub-points per bracket per call
+  lo <- grid[sw]; hi <- grid[sw + 1L]
+  for (it in 1:7) {
+    pts <- lapply(seq_along(lo), function(j) seq(lo[j], hi[j], length.out = 101))
+    f <- ambV(unlist(pts))
+    for (j in seq_along(lo)) {
+      fj <- f[(j - 1L) * 101L + 1:101]
+      i <- which(diff(fj) != 0)[1L]
+      lo[j] <- pts[[j]][i]; hi[j] <- pts[[j]][i + 1L]
+    }
+  }
+  edges <- (lo + hi) / 2
+  expect_equal(edges, c(60.247087382161, 62.210357777489), tolerance = 1e-6)  # Codex's re-review
+  B <- sort(c(edges, edges - 1e-6, edges + 1e-6))
+  expect_equal(ambV(edges + c(-1e-6, 1e-6, -1e-6, 1e-6)[c(1, 3)]), c(FALSE, TRUE))
+  expect_equal(ambV(edges + 1e-6), c(TRUE, FALSE))
+  x <- bc9(105, AGB = B, age = 80L)
+  for (ord in c("forward", "reverse")) {
+    for (m in c("boudewynInverse", "boudewynHybrid", "boudewynSplit", "boudewynInverse2007")) {
+      a <- attributeStages(x, m, m, tables = tb, order = ord)
+      expect_true(all(a$ratio == 1) && all(a$total == 1), info = paste(m, ord))
+    }
+    a <- attributeStages(x, "boudewynInverse", "boudewynHybrid", tables = tb, order = ord)
+    expect_true(all(a[step != "stem"]$ratio == 1), info = ord)
+    b <- attributeStages(x, "boudewynHybrid", "boudewynInverse", tables = tb, order = ord)
+    expect_true(all(b[step != "stem"]$ratio == 1), info = ord)
+  }
+})
+
+test_that("edits a member makes to x by reference do not reach the other method", {
+  setFactor <- function(x, tables) { data.table::set(x, j = "factor", value = 2); x$AGB }
+  plainStem <- function(x, tables) x$AGB
+  idMerch <- function(stem, x, tables) stem
+  byFactor <- function(merchStem, x, tables)
+    data.table::data.table(vol = merchStem * x$factor, lowConfidence = FALSE)
+  from <- list(stages = list(stem = setFactor, merch = idMerch, volume = byFactor), name = "setsFactor")
+  to <- list(stages = list(stem = plainStem, merch = idMerch, volume = byFactor), name = "plain")
+  x <- data.table::data.table(AGB = 100, age = 50L, canfi_species = 101L, juris_id = "BC",
+                              ecozone = 9L, factor = 1)
+  expect_equal(merchVolume(x, list(from, to))$vol, c(200, 100))
+  for (ord in c("forward", "reverse")) {
+    a <- attributeStages(x, from, to, order = ord)
+    expect_equal(a$total, rep(0.5, 3), info = ord)
+    expect_equal(prod(a$ratio), 0.5, info = ord)
+    expect_equal(a[step == "stem"]$ratio, 0.5, info = ord)
+  }
+  expect_equal(x$factor, 1)
+})
+
+test_that("retry warnings are counted by distinct key and keep their class and fields", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  f <- function(x, tables) {
+    if (any(x$canfi_species == 204L)) stop("no parameters for 204")
+    w <- warningCondition("classed note", class = "toyNote", detail = "d1")
+    nTimes <- if (all(x$canfi_species == 101L)) 2L else 1L
+    for (i in seq_len(nTimes)) warning(w)
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }
+  attr(f, "label") <- "noisy"
+  x <- rbind(toyData(), data.table::data.table(AGB = 30, age = 50L, canfi_species = 304L,
+                                                juris_id = "BC", ecozone = 9L))
+  notes <- list()
+  withCallingHandlers(merchVolume(x, list("toySplit", f)),
+                      toyNote = function(w) { notes[[length(notes) + 1L]] <<- w; invokeRestart("muffleWarning") },
+                      mvMethodFailure = function(w) invokeRestart("muffleWarning"))
+  expect_length(notes, 1L)
+  expect_equal(conditionMessage(notes[[1]]), "classed note (given for 2 keys)")
+  expect_s3_class(notes[[1]], "toyNote")
+  expect_equal(notes[[1]]$detail, "d1")
+})
+
+test_that("a result without failures carries no stale failures attribute", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  f <- function(x, tables) {
+    if (any(x$canfi_species == 204L)) stop("no parameters for 204")
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }
+  attr(f, "label") <- "picky"
+  out <- suppressWarnings(merchVolume(toyData(), list("toySplit", f)))
+  expect_false(is.null(attr(out, "failures")))
+  sub <- out[method == "toySplit"]
+  data.table::set(sub, j = c("vol", "lowConfidence", "method", "paramVersion"), value = NULL)
+  expect_false(is.null(attr(sub, "failures")))
+  expect_null(attr(merchVolume(sub, "toySplit"), "failures"))
+  expect_null(attr(merchVolume(sub, c("toySplit", "toyChain")), "failures"))
+})
