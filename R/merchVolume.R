@@ -1,7 +1,9 @@
 #' Merchantable volume from stand biomass
 #'
-#' Converts aboveground biomass (t/ha) to gross merchantable volume (m3/ha) with a registered
-#' method (see [registerMerchVolumeMethod()]).
+#' Converts aboveground biomass (t/ha) to merchantable volume (m3/ha) with a registered method. The
+#' volume is on the basis of the fitted model: for the Boudewyn family, gross merchantable volume
+#' as the 2007 report describes it, except net for its published BC fits (the basis of the current,
+#' refitted NFI tables is undocumented). For methods, see [registerMerchVolumeMethod()].
 #'
 #' @section Shared rules:
 #' These apply around every method. Required columns are checked first. `AGB` <= 0 gives volume 0.

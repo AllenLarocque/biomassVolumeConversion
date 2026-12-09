@@ -1,4 +1,4 @@
-# biomassVolumeConversion 0.0.0.9000 (development version)
+# biomassVolumeConversion 0.1.0
 
 * Package skeleton: the `merchVolume()` (biomass to volume) and `standBiomass()` (volume to
   biomass) contracts, registries for onset rules, stage models and methods (with a `direction`),
@@ -12,3 +12,10 @@
   or reverse, with a per-row `lowConfidence`. Unchanged stage models reuse the outputs already
   computed (ratio exactly 1); whole-chain `boudewynInverse` and `boudewynInverse2007` take part
   through their equation 2-3 and 1 inverses. Stage factories carry a `stageId`.
+* README: both contracts with examples, the members of each direction, and "The broad issue"
+  (why converting biomass to volume has no right answer, with sources).
+* Vignette `boudewyn-family` (precomputed; re-knit with `data-raw/knit-vignette.R`): the onset and
+  three-stage diagram, each stage's data basis, per-stage curves and attribution in both swap orders
+  for four BC species, coverage of every member over all NFI keys, and, for every BC key, the
+  largest and the smallest ratio `boudewynSplit` / `boudewynInverse`, with the AGB and stage of
+  each (`data-raw/familySummary.R`).

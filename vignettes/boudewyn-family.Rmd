@@ -1,0 +1,568 @@
+---
+title: "The Boudewyn family of biomass-to-volume conversions"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{The Boudewyn family of biomass-to-volume conversions}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- This file is generated. Edit vignettes/boudewyn-family.Rmd.orig and re-knit it with
+     data-raw/knit-vignette.R (needs the network); do not edit vignettes/boudewyn-family.Rmd. -->
+
+
+
+Planners need merchantable volume; LandR grows aboveground biomass (AGB). Every way of turning one
+into the other with Canada's national stand-level models is an approximation, because those models
+were built to run from volume to biomass only. This vignette does not try to pick a winner. It
+compares the approximations, the *Boudewyn family*, and shows how far apart they are and why. The
+spread between them shows how sensitive results are to the choice of method.
+
+Computed with these parameter tables (`merchVolumeTables()`; full SHA-256 in `tb$versions`):
+`NFI-current@a59eb360`, `NFI-2007@d19dc66a`, `tableMerch@47981475`, on 2026-12-09.
+
+# 1. The broad issue
+
+**The forward chain.** Boudewyn et al. (2007) fitted, for each species, province or territory and
+ecozone (a *key* in this package), a chain of stand-level models from 133,786 provincial plots:
+
+1. equation 1 gives the stemwood of merchantable-sized trees, $b_m = a V^b$, from merchantable
+   volume $V$ (m³/ha; Table 3 of the NFI tables). The report describes $V$ as gross merchantable
+   volume, except for the published BC fits, which used net volume; whether the current, refitted
+   tables keep that basis is not documented. Every member works on the basis of the fitted model;
+2. equation 2 multiplies $b_m$ by a *non-merchantable factor*, $k + a\,b_m^{\,b}$, which gives the
+   stemwood of merchantable and non-merchantable trees together (Table 4); equation 3 multiplies
+   that amount by a *sapling factor* to add saplings (Table 5). Each factor has an upper limit, the
+   *cap*, set by the authors at the largest factor expected from their data, so that the power
+   curve cannot inflate biomass without bound where $b_m$ is small; CBMutils also keeps each factor
+   at least 1. When both caps bind, total stemwood is $b_m$ times the product of the two caps;
+3. equations 4–7 split total AGB into stemwood, bark, branches and foliage with shares that depend
+   on volume (Tables 6 and 7). Outside a volume range (`vol_min` to `vol_max`) the shares are held
+   at their values at the range's ends.
+
+Total stemwood divided by the stemwood share gives AGB. The order of the steps matters, and the
+report says it must be kept. No equation runs the other way.
+
+**What others have done.** We found no published framework that runs this whole chain backwards.
+A Joint Research Centre note inverts equation 1 alone, to get volume from merchantable carbon in the
+EU's version of the Canadian carbon model (Pilli & Blujdea 2017). The Centre's 2026 methods report
+names the mismatch this causes: the harvest tool converts biomass back to volume with constant bark
+and density factors, while the forward models are non-linear and change with stand development,
+and it advises looking at mature stands to limit the error (Blujdea et al. 2026). In Canada,
+Metsaranta et al. (2017) observed that CBM-CFS3 had no alternative allometric models to switch to.
+
+**A calibration problem.** Estimating $x$ from a model fitted to predict $y$ from $x$ is known in
+statistics as *calibration*. The *classical* estimator solves the fitted model for $x$; the *inverse*
+estimator fits $x$ on $y$ directly. Eisenhart (1939) showed that restricting the sample on $x$
+leaves the regression of $y$ on $x$ unbiased but distorts the regression of $x$ on $y$, and argued
+for the classical estimator when $x$ was fixed or restricted. Krutchkoff (1967) found the inverse
+estimator better in mean squared error; Krutchkoff (1969) showed cases where the classical one is
+better when predicting beyond the range of the data. Both are defensible; which one wins depends on
+whether the stands to be converted resemble the fitting plots. Simulated LandR cohorts are not
+plots, and young or unusual cohorts may lie outside the plot data. In this family, route A
+(`boudewynInverse`) is the classical estimator for the whole chain; route B (`boudewynSplit`) uses
+an inverse-style refit for its first stage (Tables 6_tb and 7_tb, keyed on AGB).
+
+**Young stands.** Stands with biomass but no merchantable volume are outside equation 1 altogether.
+Boudewyn et al. (2007) handle them with look-up tables of mean biomass by ecozone and genus
+(their scenario 3), and CBM-CFS3 estimates the biomass of the years before a stand has
+merchantable volume with a smoothing algorithm applied to the growth curve (Kull et al. 2024). In neither case is that biomass derived from volume, so it
+cannot tell us any volume. Practice uses thresholds instead: no conversion factor where the mean
+stand diameter is below the merchantable limit (Penner et al. 1997), or VDYP7's young-stand mode,
+which advances the stand until it is about 6–8 m tall (BC Ministry of Forests 2019). This package
+uses an onset rule: by default, a cohort younger than `minMerchAge` (15 years, as in LandRCBM) has
+no merchantable volume, whatever its biomass.
+
+**Known weak points of the forward models.**
+
+* Boudewyn et al. (2007) warn in two directions. Against their calibration plots, the predicted
+  non-merchantable and sapling factors run slightly high, above all where trees are few or small.
+  Yet those plots may themselves undercount small trees, since some skipped the smallest stems, so
+  the real factors could be higher than predicted.
+* An evaluation of CBM-CFS3 against NFI ground plots found the non-merchantable component biased
+  for 11 of 16 leading species, always too high (Shaw et al. 2014).
+* The models have no age or density term. In aspen-dominated stands of the Prairie provinces, this
+  means they can overstate stemwood in older, low-density stands (Lau et al. 2026).
+* Applying the parameters of one leading species to a mixed stand adds a large error (Shaw et al.
+  2014; Heffner et al. 2021). LandR cohorts are single species, so the package converts each
+  species row separately.
+
+**Parameter versions.** The NFI serves two sets: the current tables and an "old version (as
+published)" (files `*_v2.csv`). The NFI says only, on its biomass help page, that the parameters were
+updated from those of the report. Figure 1 shows how far apart the two sets are for equation 1 alone, at 100 m³/ha, over the
+keys they share.
+
+
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-refit-plot-1.png" alt="Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 850 keys present in both sets."  />
+<p class="caption">Figure 1. Ratio of merchantable stemwood from equation 1 at 100 m³/ha, current over 2007 parameters, for the 850 keys present in both sets.</p>
+</div>
+
+Over those 850 keys the median ratio is 1.000, the 10th and 90th percentiles
+are 0.81 and 1.04, and the range is 0.32 to
+1.33. Most keys barely moved; some moved a lot.
+
+
+
+Tables 6_tb and 7_tb, keyed on AGB, are not in the 2007 report and have no published method.
+According to the Internet Archive record we were pointed to (we could not open it from here), they
+were absent from a capture of January 2022 and present in one of March 2024. Their `count` column equals that of the current
+Table 6 for 1523 of the 1525 keys the two share, which suggests a refit
+on the same plots as the *current* set. So the package uses them only with the current set: there
+is no 2007 version of route B. `tableMerch`, the merchantable-share curve that route B uses, was
+fitted by the LandRCBM team to simulated output of equations 2–3 (CBMutils pull request #66).
+
+**What the spread between members means.** When one fitted model is applied to every cohort, its
+bias and parameter error are shared by all of them, so they do not shrink when cohorts are summed
+over a landscape (Roxburgh & Paul 2025). In one study of how errors build up in biomass estimates,
+the choice of model was the largest source of error (Picard et al. 2015). The spread between the
+members shown here measures the sensitivity of results among the tested members. It can miss
+errors those members share: the form of equation 1 is common to every member, and its Table 3 to
+every member on the current tables. The package names its
+default, `boudewynSplit`, as a choice for consistency with LandRCBM, not as the most accurate
+member.
+
+# 2. Onset and the three stages
+
+Every member passes through the same three quantities: total stemwood, merchantable stemwood and
+volume. An onset rule first decides which cohorts have any merchantable volume.
+
+<div class="figure" style="text-align: center">
+<img src="figures/onset-three-stages.svg" alt="Figure 2. Onset and the three stages. Route B fills each stage on its own; the hybrid swaps in Boudewyn's equations 2–3 for stage 2; route A solves the whole forward chain at once, because its stage 1 share is keyed on the volume it is solving for." width="100%" />
+<p class="caption">Figure 2. Onset and the three stages. Route B fills each stage on its own; the hybrid swaps in Boudewyn's equations 2–3 for stage 2; route A solves the whole forward chain at once, because its stage 1 share is keyed on the volume it is solving for.</p>
+</div>
+
+* **Onset.** `ageThreshold`: merchantable volume only where `age >= minMerchAge`.
+* **Stage 1, stemwood share of AGB.** Route A uses Tables 6–7, keyed on volume and held constant
+  below `vol_min`. Route B uses Tables 6_tb–7_tb, the same kind of model keyed on AGB, held
+  constant below `biom_min`.
+* **Stage 2, merchantable share of total stemwood.** Route A inverts equations 2–3. While the caps
+  bind, the share is constant; beyond, it rises along the power curves. Route B uses `tableMerch`, a
+  fitted smooth curve with a floor, $\max(k - e^{-a(s - b)}, \text{floor})$ in total stemwood $s$, fitted to output of
+  equations 2–3. Its floor plays the part of the cap.
+* **Stage 3, volume from merchantable stemwood.** Both routes invert equation 1:
+  $V = (b_m / a)^{1/b}$. Any error here is shared by every member.
+
+Table 1 gives the data behind each stage for the four species of the TSA 40 study (BC ecozone 9,
+the Boreal Plains). `n` is each table's `count` column. The NFI does not document what it counts in
+the current tables; the 2007 report fitted equation 2 to means of 20 m³/ha volume classes, not to
+single plots. The rmse values are on each equation's own scale (t/ha for equation 1, a factor for
+equations 2–3, a share for `tableMerch`).
+
+
+Table: Table 1. Data basis of each stage, BC ecozone 9 (current NFI tables; equation 3 is keyed on genus).
+
+|species         | eq. 1 n|eq. 1 rmse | eq. 2 n|eq. 2 rmse |eq. 2 cap | eq. 3 n|eq. 3 rmse |eq. 3 cap | T6 n|vol_min | T6_tb n|biom_min |tableMerch rmse |tableMerch floor |
+|:---------------|-------:|:----------|-------:|:----------|:---------|-------:|:----------|:---------|----:|:-------|-------:|:--------|:---------------|:----------------|
+|black spruce    |      16|2.23       |       9|0.229      |9.67      |      18|0.0057     |1.023     |   16|3.09    |      16|2.58     |0.011           |0.103            |
+|white spruce    |     533|5.48       |      25|0.227      |4.93      |      18|0.0057     |1.023     |  533|2.32    |     533|8.63     |0.020           |0.203            |
+|lodgepole pine  |     409|5.35       |      21|0.094      |4.28      |      13|0.0049     |1.026     |  409|1.55    |     409|0.04     |0.010           |0.234            |
+|trembling aspen |     536|5.07       |      27|0.070      |5.66      |      26|0.0019     |1.023     |  536|0.10    |     536|5.60     |0.008           |0.177            |
+
+The striking column is equation 2: a few dozen `n` at most per species (against hundreds for
+equation 1 and the share models for three of the four species; black spruce has only
+16 throughout), and caps of 4 to 10. While the caps bind, total
+stemwood is that many times merchantable stemwood (times the sapling cap, about 1.02), and the caps
+decide the share in every young stand.
+
+# 3. The members
+
+
+Table: Table 2. Registered biomass-to-volume members (`merchVolumeMethods("toVolume")`).
+
+|method              |stages                              |label                                           |
+|:-------------------|:-----------------------------------|:-----------------------------------------------|
+|boudewynSplit       |agbKeyed → tableMerch → eq1Inverse  |Boudewyn2007 split (6_tb, tableMerch, eq. 1)    |
+|boudewynHybrid      |agbKeyed → eq23Inverse → eq1Inverse |Boudewyn2007 hybrid (6_tb, eq. 2-3, eq. 1)      |
+|boudewynInverse     |whole chain                         |Boudewyn2007 exact inverse (CBMutils::AGBtoM3)  |
+|boudewynInverse2007 |whole chain                         |Boudewyn2007 exact inverse, 2007 printed tables |
+
+* **`boudewynSplit` (route B, the default)** follows LandRCBM, which splits AGB into carbon pools
+  with the same Tables 6_tb–7_tb and `tableMerch`, and adds equation 1.
+* **`boudewynInverse` (route A)** solves the forward chain for volume. Where several volumes give the
+  same AGB (the forward curve has a dip), it blends between the smallest and the largest solution,
+  according to where the AGB sits in the dip, and flags the rows `lowConfidence`. It is the method
+  `biomass_yieldTablesWS3` used before this package.
+* **`boudewynHybrid`** takes route B's stage 1 and Boudewyn's own equations 2–3 for stage 2. Set
+  against route B, it isolates stage 2; set against route A, it isolates stage 1.
+* **`boudewynInverse2007`** is route A on the 2007 printed tables. It shows what the NFI's
+  undocumented refit does to volumes. On load, two repairs are made to the 2007 tables: sets of
+  four Table 7 shares that sum to within 0.01 of 1 (they are printed to three digits) are divided
+  by their sum, and Table 4 and 5 rows with $a = 0$ get $b = 0$, which leaves the equation unchanged
+  but avoids $0 \times \infty$. Table 5 is keyed on the predominant-genus classes of the report's
+  Appendix 7, and each species is given its class from that appendix.
+
+The reverse direction, `standBiomass()`, has `boudewynForward` and `boudewynForward2007`: the
+forward chain on each table set. Where route A's inverse is unique and the onset rule is met, going
+forward and back with the same tables returns the starting volume within the solver's numerical
+tolerance. Where it is not unique, it need not:
+
+
+``` r
+v <- data.table(vol = c(2, 20, 80, 200), canfi_species = 105L, juris_id = "BC", ecozone = 9L)
+b <- standBiomass(v, tables = tb)
+back <- merchVolume(b[, .(AGB, age = 100L, canfi_species, juris_id, ecozone)],
+                    "boudewynInverse", tables = tb)
+cbind(v[, .(vol)], AGB = round(b$AGB, 2), volBack = round(back$vol, 4),
+      lowConfidence = back$lowConfidence)
+```
+
+```
+##      vol    AGB  volBack lowConfidence
+##    <num>  <num>    <num>        <lgcl>
+## 1:     2  12.18   2.0000          TRUE
+## 2:    20  60.26  12.7893          TRUE
+## 3:    80  84.38  80.0000         FALSE
+## 4:   200 146.49 200.0000         FALSE
+```
+
+60.26 t/ha of white spruce is in the range where several volumes give the same AGB
+(see "A jump at 60 t/ha" below), so the inverse returns a blend, flagged low confidence, not the
+20 m³/ha we started from. The 2 m³/ha row returns its volume but is flagged too, for another
+reason: it is below `vol_min`, where the stemwood share of Tables 6–7 is held constant.
+
+# 4. Disagreement
+
+## Volume curves
+
+
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-curves-plot-1.png" alt="Figure 3. Merchantable volume against AGB (age 100) for the four members. Top: volume. Bottom: each member's volume over that of route B (boudewynSplit), log scale."  />
+<p class="caption">Figure 3. Merchantable volume against AGB (age 100) for the four members. Top: volume. Bottom: each member's volume over that of route B (boudewynSplit), log scale.</p>
+</div>
+
+
+
+The three members on the current tables agree closely once stands are large: above 100 t/ha, route
+B and route A differ by at most 6.1 % for these four species, measured
+as route B / route A (5.7 % for the same pair measured as route A / route B), and the
+hybrid stays within 4.3 % of route B. They part in young stands
+and in the *take-off*, the range where merchantable volume starts to rise quickly. In young stands
+route B gives less: at 10 t/ha its volume is 0.68× route A's for black spruce, 0.61× route A's for white spruce, 0.82× route A's for lodgepole pine, 0.99× route A's for trembling aspen.
+In the take-off it gives more: up to 2.13 times route A's volume
+(white spruce at 60 t/ha; on Figure 3,
+which plots each member over route B, route A sits at 0.47 there).
+Ratios in the text are route B / route A unless stated, as in Figures 6 and 7.
+
+The 2007 printed tables move volume more than the choice between routes A and B does.
+Above 100 t/ha, `boudewynInverse2007` gives 0.58 to 1.05 times route A's
+volume for these species (black spruce 0.69–0.87; white spruce 0.58–1.00; lodgepole pine 0.81–1.05; trembling aspen 0.61–0.79);
+between 5 and 100 t/ha the ratio ranges from 0.27 to 2.58. Both members
+solve the same chain; only the parameter version differs. Every member converts all four keys.
+
+## Stage 1: the stemwood share
+
+Route A's share is a function of volume, so we draw it along the forward chain, at volumes from
+0.5 to 400 m³/ha (`standBiomass()`), against the AGB the chain gives. Route B's share comes straight
+from Tables 6_tb–7_tb at each AGB.
+
+
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-stage1-plot-1.png" alt="Figure 4. Stage 1: total stemwood as a share of AGB. Route A is drawn along the forward chain; where it folds back on itself, several volumes give the same AGB."  />
+<p class="caption">Figure 4. Stage 1: total stemwood as a share of AGB. Route A is drawn along the forward chain; where it folds back on itself, several volumes give the same AGB.</p>
+</div>
+
+The two stage 1 models were probably fitted to the same plots (the plot counts match) but are keyed
+on different quantities, and they
+differ most in small stands, where route A holds its share at the value for `vol_min` and route B
+at the value for `biom_min`. This is where all of the young-stand gap comes from.
+
+## Stage 2: the merchantable share and the cap corner
+
+
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-stage2-plot-1.png" alt="Figure 5. Stage 2: merchantable stemwood as a share of total stemwood. Route A is flat while the equation 2 cap binds and turns up sharply where it stops binding (dot). Route B's smooth curve rounds that corner off."  />
+<p class="caption">Figure 5. Stage 2: merchantable stemwood as a share of total stemwood. Route A is flat while the equation 2 cap binds and turns up sharply where it stops binding (dot). Route B's smooth curve rounds that corner off.</p>
+</div>
+
+The corner is where the equation 2 factor $k + a\,b_m^{\,b}$ falls below its cap, at
+$b_m = ((\text{cap} - k)/a)^{1/b}$:
+
+
+Table: Table 3. Where the equation 2 cap stops binding (forward chain, current tables).
+
+|species         |eq. 2 cap |b_m at corner (t/ha) |volume (m³/ha) |total stemwood (t/ha) |AGB (t/ha) |
+|:---------------|:---------|:--------------------|:--------------|:---------------------|:----------|
+|black spruce    |9.67      |4.26                 |8.4            |42.1                  |71.5       |
+|white spruce    |4.93      |7.16                 |13.2           |36.1                  |62.2       |
+|lodgepole pine  |4.28      |7.58                 |11.5           |33.3                  |51.4       |
+|trembling aspen |5.66      |7.79                 |11.1           |45.1                  |68.0       |
+
+Below the corner, route A's merchantable share is fixed at about one over the cap; the forward
+curve then meets the power curve at a very different slope, which makes the take-off abrupt.
+`tableMerch` was fitted to the same equations, and its floor almost equals route A's flat share
+(Table 1), so it adds no new data: it smooths the corner. Route B's stage 2 differs from route A's
+mainly in a band around the corner.
+
+## Where the gap comes from: attribution by stage
+
+`attributeStages(x, from, to)` swaps the stages of `from` for those of `to` one at a time and gives
+the volume ratio each swap causes; the ratios multiply to the total `to`/`from`. With
+`order = "forward"` the swaps go stem, merch, volume; with `order = "reverse"`, volume, merch, stem.
+When stages interact, the two orders split the same total differently.
+
+
+``` r
+attributeStages(x, "boudewynInverse", "boudewynSplit", tables = tb, order = "forward")
+```
+
+
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-attrib-plot-1.png" alt="Figure 6. Volume ratio caused by swapping each stage of route A (boudewynInverse) for route B's (boudewynSplit), against AGB (age 100), in both swap orders. The volume step is 1 throughout, as both routes share equation 1. Log scale."  />
+<p class="caption">Figure 6. Volume ratio caused by swapping each stage of route A (boudewynInverse) for route B's (boudewynSplit), against AGB (age 100), in both swap orders. The volume step is 1 throughout, as both routes share equation 1. Log scale.</p>
+</div>
+
+
+
+Where the two orders differ by more than 0.02 (Table 4), the split between the stages depends on the
+order and should be read as a range, not a single number. The total is the same in both orders.
+
+
+Table: Table 4. AGB span (0.25 t/ha grid, age 100) over which the forward and reverse orders give stage ratios more than 0.02 apart.
+
+|species         |stage |from AGB |to AGB | grid points|largest difference |
+|:---------------|:-----|:--------|:------|-----------:|:------------------|
+|black spruce    |stem  |70.25    |71.50  |           6|0.04               |
+|black spruce    |merch |70.25    |71.50  |           6|0.04               |
+|white spruce    |stem  |49.50    |63.50  |          56|0.61               |
+|white spruce    |merch |49.50    |63.75  |          57|0.67               |
+|trembling aspen |stem  |61.75    |77.25  |          62|0.16               |
+|trembling aspen |merch |61.75    |77.00  |          61|0.17               |
+
+In young stands nearly all of the gap is stage 1. In the take-off both stages contribute, and the
+shares change quickly with AGB.
+
+## A jump at 60 t/ha for white spruce
+
+For white spruce in BC ecozone 9 (key 105/BC/9), route A's forward curve has a dip: AGB first rises
+with volume, falls back slightly as the equation 2 cap stops binding, then rises again. Over that
+range several volumes give the same AGB, and `boudewynInverse` blends between them. The hybrid has
+a dip of its own: its stage 2 (equations 2–3 solved for merchantable stemwood) has a range of total
+stemwood where several merchantable stemwood values fit, and it blends there too. The forward
+attribution passes through the hybrid (its first step swaps route A's stage 1 for route B's), so it
+crosses both ranges.
+
+
+Table: Table 5. White spruce, BC ecozone 9, age 100: volumes, low-confidence flags (route A, hybrid, and attributeStages(), which combines every step) and stage ratios around the jump.
+
+|AGB (t/ha) |route A vol |hybrid vol |route B vol |low conf. A |low conf. hybrid |low conf. attribution |stem (fwd) |merch (fwd) |stem (rev) |merch (rev) |
+|:----------|:-----------|:----------|:-----------|:-----------|:----------------|:---------------------|:----------|:-----------|:----------|:-----------|
+|59.75      |12.6        |16.2       |26.5        |FALSE       |TRUE             |TRUE                  |1.29       |1.63        |1.14       |1.85        |
+|60.00      |12.7        |21.0       |27.0        |FALSE       |FALSE            |FALSE                 |1.66       |1.28        |1.14       |1.87        |
+|60.25      |12.7        |22.2       |27.4        |TRUE        |FALSE            |TRUE                  |1.75       |1.23        |1.14       |1.89        |
+|61.00      |18.3        |25.2       |28.7        |TRUE        |FALSE            |TRUE                  |1.38       |1.14        |1.09       |1.44        |
+|62.00      |29.0        |28.5       |30.5        |TRUE        |FALSE            |TRUE                  |0.98       |1.07        |0.99       |1.06        |
+|62.50      |32.5        |29.9       |31.4        |FALSE       |FALSE            |FALSE                 |0.92       |1.05        |0.95       |1.02        |
+|65.00      |39.3        |36.4       |35.9        |FALSE       |FALSE            |FALSE                 |0.93       |0.99        |0.94       |0.97        |
+
+On a 0.01 t/ha grid, the solver flags the hybrid's stage 2 as ambiguous from 59.57 to
+59.93 t/ha, and route A as ambiguous from 60.25 to 62.21 t/ha (route
+A flags a point where its candidate volumes are more than 0.5 m³/ha apart). Between 59.75 and
+60 t/ha route A's own volume barely moves (12.60 to
+12.67 m³/ha); the hybrid jumps from
+16.2 to 21.0 m³/ha as it
+leaves its own blend. So the forward stem ratio, which is hybrid / route A, goes from
+1.29 to 1.66, and then falls to
+0.93 at 65 t/ha once route A has crossed its own range. The reverse order,
+which does not pass through the hybrid, splits the total at 60 t/ha as
+1.14 (stem) and 1.87 (merch). None of these single
+values is typical; Figure 6 is the honest picture. The jumps are properties of the inverses (of
+forward curves with a dip), not of the stands.
+
+## Over all keys
+
+### Coverage
+
+Route A, the hybrid and the forward members all use Boudewyn's equation 3, so they need Table 5
+for the key's genus. Where the key's own jurisdiction has none, CBMutils looks in a substitute
+jurisdiction, and that substitute sometimes lacks the ecozone or the genus. Those keys stop with an
+error naming the key. Route B does not use Tables 4–5 and converts every key. The members on the
+2007 tables meet the same lookup, on the 2007 Table 5, which is keyed on predominant-genus classes
+and has gaps of its own. All 1,900 failures in Table 6 are this Table 5 lookup. In comparison mode, a member after the first that cannot convert a key
+gives `NA` rows for that key, with a warning of class `mvMethodFailure` and the list in
+`attr(result, "failures")`. Each key below was tried on its own at AGB 100 t/ha, age 100 (or at
+100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`,
+and the loader does not yet translate between them: a Yukon key given as `YT` cannot reach the
+2007 members. This is a known gap, to be fixed in the table loader.
+
+
+Table: Table 6. Keys each member converts, out of the keys of its own table set's Table 3.
+
+|method              |direction |table set   |keys  |converted |failed |failed (%) |
+|:-------------------|:---------|:-----------|:-----|:---------|:------|:----------|
+|boudewynSplit       |toVolume  |nfi_current |1,525 |1,525     |0      |0.0        |
+|boudewynHybrid      |toVolume  |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynInverse     |toVolume  |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynInverse2007 |toVolume  |nfi_2007    |893   |591       |302    |33.8       |
+|boudewynForward     |toBiomass |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynForward2007 |toBiomass |nfi_2007    |893   |591       |302    |33.8       |
+
+
+Table: Table 7. Failing keys by jurisdiction, per member: failed of that jurisdiction's keys in the member's table set; "–" where the table set has no keys for that code. Members that convert every key are not shown.
+
+|juris_id |boudewynForward |boudewynForward2007 |boudewynHybrid |boudewynInverse |boudewynInverse2007 |
+|:--------|:---------------|:-------------------|:--------------|:---------------|:-------------------|
+|QC       |204 of 301      |127 of 191          |204 of 301     |204 of 301      |127 of 191          |
+|ON       |98 of 157       |31 of 44            |98 of 157      |98 of 157       |31 of 44            |
+|MB       |47 of 121       |31 of 78            |47 of 121      |47 of 121       |31 of 78            |
+|NU       |40 of 62        |47 of 60            |40 of 62       |40 of 62        |47 of 60            |
+|NT       |6 of 107        |27 of 77            |6 of 107       |6 of 107        |27 of 77            |
+|YK       |–               |27 of 35            |–              |–               |27 of 35            |
+|YT       |13 of 77        |–                   |13 of 77       |13 of 77        |–                   |
+|NL       |9 of 58         |0 of 29             |9 of 58        |9 of 58         |0 of 29             |
+|SK       |8 of 78         |7 of 44             |8 of 78        |8 of 78         |7 of 44             |
+|NS       |1 of 52         |4 of 36             |1 of 52        |1 of 52         |4 of 36             |
+|AB       |3 of 159        |0 of 104            |3 of 159       |3 of 159        |0 of 104            |
+|BC       |1 of 258        |1 of 145            |1 of 258       |1 of 258        |1 of 145            |
+|NB       |1 of 50         |0 of 26             |1 of 50        |1 of 50         |0 of 26             |
+|PE       |1 of 45         |0 of 24             |1 of 45        |1 of 45         |0 of 24             |
+
+### BC: where the two routes part, and why
+
+
+
+For each of the 258 BC keys of the current Table 3, we computed the ratio route B /
+route A on a 0.5 t/ha grid from 5 to 300 t/ha (age 100), found its largest value and the AGB where
+it occurs, and attributed it by stage there (forward order; the stage named is the one with the
+largest step ratio). We did the same for the smallest value, where route B gives the least volume
+relative to route A.
+1150/BC/14 could not be compared, because route A fails for it.
+At the largest ratio, the stage with the largest step is stage 1 for 147
+keys and stage 2 for 110; at the smallest ratio, stage 1 for
+188 and stage 2 for 69. For
+78 keys the row with the largest ratio is flagged low confidence by
+route A, route B or the hybrid step of the attribution. Where the largest ratio sits on a jump, as
+at 60 t/ha for white spruce, its exact size depends on the grid.
+
+<div class="figure" style="text-align: center">
+<img src="figures/bf-bchist-1.png" alt="Figure 7. Largest ratio route B / route A over AGB 5-300 t/ha, one value per BC key (log scale), coloured by the stage with the largest step ratio there."  />
+<p class="caption">Figure 7. Largest ratio route B / route A over AGB 5-300 t/ha, one value per BC key (log scale), coloured by the stage with the largest step ratio there.</p>
+</div>
+
+
+Table: Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest ratio route B / route A, with the smallest ratio of each key and the AGB where it occurs.
+
+|key        |AGB (t/ha) |route A vol |route B vol |largest ratio |stage |stem step |merch step |low confidence |smallest ratio |at AGB |last AGB off by > 6 % |
+|:----------|:----------|:-----------|:-----------|:-------------|:-----|:---------|:----------|:--------------|:--------------|:------|:---------------------|
+|1000/BC/12 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1001/BC/12 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1000/BC/13 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1001/BC/13 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1000/BC/14 |70.0       |2.1         |55.5        |26.85         |stem  |27.04     |0.99       |FALSE          |0.99           |300.0  |155.5                 |
+|1001/BC/14 |70.0       |2.1         |55.5        |26.85         |stem  |27.04     |0.99       |FALSE          |0.99           |300.0  |155.5                 |
+|1300/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1303/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1305/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1308/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1314/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|206/BC/12  |108.5      |12.2        |66.9        |5.50          |stem  |5.49      |1.00       |FALSE          |1.00           |300.0  |183.5                 |
+|213/BC/12  |108.5      |12.2        |66.9        |5.50          |stem  |5.49      |1.00       |FALSE          |1.00           |300.0  |183.5                 |
+|100/BC/12  |102.0      |11.4        |54.6        |4.81          |stem  |5.27      |0.91       |FALSE          |0.83           |5.0    |112.0                 |
+|1200/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|1203/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|1204/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|105/BC/12  |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+|111/BC/12  |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+|1100/BC/12 |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+
+The largest ratios, for yellow-cedar (*Chamaecyparis*; keys 1000 and 1001 in BC ecozones 12 and 13), are the white spruce jump on a larger scale: route A's forward curve reaches 80.0 t/ha at only 2.0 m³/ha, climbs to 147.1 t/ha at 5.0 m³/ha, and falls back to 80.3 t/ha at 34.5 m³/ha. Just below that dip the inverse is unique and returns the very small volume, while route B gives 75.2 m³/ha, a ratio of 37.6.
+
+The last column is the largest AGB at which the two routes still differ by more than 6 %. For the
+four TSA 40 species that AGB is at most
+102.0 t/ha.
+Over all BC keys its median is 85.0 t/ha, and for
+5 keys the routes still differ by more than 6 % at the
+end of the grid (300 t/ha), so the agreement in large stands is not universal. Several keys have
+identical parameters in the NFI tables, so they appear in groups with the same values.
+
+# 5. Effect on a harvest plan
+
+> **Placeholder.** This section will hold the TSA 40 comparison run (`boudewynSplit` against
+> `boudewynInverse` in `biomass_yieldTablesWS3` and ws3): yield curves, the harvest plan and the
+> harvested volume. It is filled in by a later task of the implementation plan.
+
+# 6. Open questions
+
+* **Which stage 1 is closer to real stands?** Only plot data can say. Québec's open temporary-plot
+  inventories (2nd to 5th) carry gross merchantable volume and component biomass on the same plots
+  (MRNF 2026). Converting their biomass with each member and comparing with their volume would test
+  the family directly, after harmonising Québec's utilisation standard with that of each
+  Boudewyn model. Both quantities on those plots are computed from tree measurements with
+  allometric equations, so the test is against tree-level allometry, not measured biomass.
+* **When does merchantable volume begin?** The onset rule is an age threshold. A rule on size or
+  height, or a two-part model (first the chance that a stand has any merchantable volume, then how
+  much), could be fitted to the same plots.
+* **Why did the NFI refit the tables, and how were 6_tb and 7_tb fitted?** Only the NFI can say.
+  The package records the version it used, and `boudewynInverse2007` shows the effect of the refit.
+* **Is `tableMerch` final?** It is a Google Drive file without a stable URL; the package records its
+  checksum.
+* **Gross or net?** Whether Boudewyn's volumes are gross or net, and at which utilisation standard,
+  matters for every member.
+* **A propagated error band.** Table 1 gives each stage's rmse. A Monte Carlo through the stages
+  would add a band within each member, alongside the spread between members.
+
+# References
+
+* Blujdea, V.N.B., et al. (2026). *JRC Forest Carbon Model: Scientific Approach, Methodology and
+  Use.* European Commission, Joint Research Centre. <https://doi.org/10.2760/9180058>
+* Boudewyn, P., Song, X., Magnussen, S., Gillis, M.D. (2007). *Model-based, volume-to-biomass
+  conversion for forested and vegetated land in Canada.* Information Report BC-X-411. Natural
+  Resources Canada, Canadian Forest Service, Pacific Forestry Centre, Victoria, BC.
+  <https://ostrnrcan-dostrncan.canada.ca/handle/1845/221201>
+* British Columbia Ministry of Forests, Forest Analysis and Inventory Branch (2019). *Variable
+  Density Yield Projection, Volume 1 – VDYP7 Overview*, version 2.1.
+  <https://www2.gov.bc.ca/assets/gov/farming-natural-resources-and-industry/forestry/stewardship/forest-analysis-inventory/software/vdyp/volume_1_vdypoverview.pdf>
+* CBMutils pull request #66 (2025), merchantable proportions for LandRCBM.
+  <https://github.com/PredictiveEcology/CBMutils/pull/66>
+* Eisenhart, C. (1939). The interpretation of certain regression methods and their use in
+  biological and industrial research. *Annals of Mathematical Statistics* 10(2): 162–186.
+  <https://doi.org/10.1214/aoms/1177732214>
+* Heffner, J., Steenberg, J.W.N., Leblon, B. (2021). Comparison between empirical models and the
+  CBM-CFS3 carbon budget model to predict carbon stocks and yields in Nova Scotia forests.
+  *Forests* 12(9): 1235. <https://doi.org/10.3390/f12091235>
+* Krutchkoff, R.G. (1967). Classical and inverse regression methods of calibration.
+  *Technometrics* 9(3): 425–439. <https://doi.org/10.1080/00401706.1967.10490486>
+* Krutchkoff, R.G. (1969). Classical and inverse regression methods of calibration in
+  extrapolation. *Technometrics* 11(3): 605–608. <https://doi.org/10.1080/00401706.1969.10490714>
+* Kull, S.J., Rampley, G.J., Morken, S., Metsaranta, J., Neilson, E.T., Kurz, W.A. (2024).
+  *Operational-scale Carbon Budget Model of the Canadian Forest Sector (CBM-CFS3) version 1.2:
+  user's guide.* Natural Resources Canada, Canadian Forest Service, Northern Forestry Centre,
+  Edmonton. <https://publications.gc.ca/collections/collection_2025/rncan-nrcan/Fo134-5-2024-eng.pdf>
+* Lau, N., Sattler, D.F., Michaelian, M., Hararuk, O. (2026). Improving carbon modeling in
+  aspen-dominated forests: lessons from CBM-CFS3 evaluation against long-term field data.
+  *Ecological Applications* 36(6): e70307. <https://doi.org/10.1002/eap.70307>
+* Metsaranta, J.M., Shaw, C.H., Kurz, W.A., Boisvenue, C., Morken, S. (2017). Uncertainty of
+  inventory-based estimates of the carbon dynamics of Canada's managed forest (1990–2014).
+  *Canadian Journal of Forest Research* 47(8): 1082–1094. <https://doi.org/10.1139/cjfr-2017-0088>
+* MRNF, Ministère des Ressources naturelles et des Forêts du Québec (2026). *Placettes-échantillons
+  temporaires* (2nd to 5th inventories) [datasets], CC BY 4.0.
+  <https://www.donneesquebec.ca/recherche/dataset/placettes-echantillons-temporaires-du-cinquieme-inventaire>
+* National Forest Inventory (accessed 2026-12-08). *Biomass Calculator: model-based,
+  volume-to-biomass conversion for forested and vegetated land in Canada* [parameter tables].
+  <https://nfi.nfis.org/en/biomass_models>; *Biomass Calculator Help Page*,
+  <https://nfi.nfis.org/en/biomass_help>. Internet Archive captures of the models page, 2022-01-21
+  and 2024-03-11, not consulted by us directly:
+  <https://web.archive.org/web/20220121111432/https://nfi.nfis.org/en/biomass_models>,
+  <https://web.archive.org/web/20240311035624/https://nfi.nfis.org/en/biomass_models>.
+* Penner, M., Power, K., Muhairwe, C., Tellier, R., Wang, Y. (1997). *Canada's forest biomass
+  resources: deriving estimates from Canada's forest inventory.* Information Report BC-X-370.
+  Canadian Forest Service, Pacific Forestry Centre.
+  <https://ostrnrcan-dostrncan.canada.ca/handle/1845/232452>
+* Picard, N., Boyemba Bosela, F., Rossi, V. (2015). Reducing the error in biomass estimates
+  strongly depends on model selection. *Annals of Forest Science* 72: 811–823.
+  <https://doi.org/10.1007/s13595-014-0434-9>
+* Pilli, R., Blujdea, V.N.B. (2017). *Volume and increment data derived by the CBM output*
+  [technical note]. European Commission, Joint Research Centre.
+  <https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/CBM/VOLUME%20INCREMENT%20data%20derived%20by%20the%20CBM%20Output.pdf>
+* Roxburgh, S.H., Paul, K.I. (2025). Comprehensive propagation of errors for the prediction of
+  woody biomass. *Methods in Ecology and Evolution* 16: 197–214.
+  <https://doi.org/10.1111/2041-210X.14471>
+* Shaw, C.H., Hilger, A.B., Metsaranta, J., Kurz, W.A., Russo, G., Eichel, F., Stinson, G.,
+  Smyth, C., Filiatrault, M. (2014). Evaluation of simulated estimates of forest ecosystem carbon
+  stocks using ground plot data from Canada's National Forest Inventory. *Ecological Modelling*
+  272: 323–347. <https://doi.org/10.1016/j.ecolmodel.2013.10.005>

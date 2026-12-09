@@ -6,7 +6,7 @@
 \alias{biomassVolumeConversion-package}
 \title{biomassVolumeConversion: stand-level biomass and merchantable volume conversion}
 \description{
-Conversions in both directions between aboveground biomass and gross merchantable volume:
+Conversions in both directions between aboveground biomass and merchantable volume:
 \code{\link[=merchVolume]{merchVolume()}} (biomass to volume) and \code{\link[=standBiomass]{standBiomass()}} (volume to biomass), built from
 registered methods.
 }

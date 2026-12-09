@@ -38,8 +38,10 @@ The fields of a method-shaped list are validated, and the error names the field.
 \code{intermediates}, also \code{stem} and \code{merchStem}.
 }
 \description{
-Converts aboveground biomass (t/ha) to gross merchantable volume (m3/ha) with a registered
-method (see \code{\link[=registerMerchVolumeMethod]{registerMerchVolumeMethod()}}).
+Converts aboveground biomass (t/ha) to merchantable volume (m3/ha) with a registered method. The
+volume is on the basis of the fitted model: for the Boudewyn family, gross merchantable volume
+as the 2007 report describes it, except net for its published BC fits (the basis of the current,
+refitted NFI tables is undocumented). For methods, see \code{\link[=registerMerchVolumeMethod]{registerMerchVolumeMethod()}}.
 }
 \section{Shared rules}{
 

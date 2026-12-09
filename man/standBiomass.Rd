@@ -7,7 +7,7 @@
 standBiomass(x, method = "boudewynForward", tables = NULL)
 }
 \arguments{
-\item{x}{A \code{data.table} with \code{vol} (m3/ha, gross merchantable), \code{canfi_species}, \code{juris_id},
+\item{x}{A \code{data.table} with \code{vol} (m3/ha, merchantable, on the basis of the fitted model), \code{canfi_species}, \code{juris_id},
 \code{ecozone}.}
 
 \item{method}{A registered \code{"toBiomass"} method name, a method list with
@@ -20,8 +20,8 @@ standBiomass(x, method = "boudewynForward", tables = NULL)
 \code{foliage} (t/ha), \code{method}, \code{paramVersion}.
 }
 \description{
-Converts gross merchantable volume (m3/ha) to aboveground biomass and its components (t/ha) with
-a registered \code{"toBiomass"} method (see \code{\link[=registerMerchVolumeMethod]{registerMerchVolumeMethod()}}). The method is a
+Converts merchantable volume (m3/ha, on the basis of the fitted model; see \code{\link[=merchVolume]{merchVolume()}}) to
+aboveground biomass and its components (t/ha) with a registered \code{"toBiomass"} method (see \code{\link[=registerMerchVolumeMethod]{registerMerchVolumeMethod()}}). The method is a
 whole-chain function \verb{function(x, tables)} returning a \code{data.table} with \code{AGB}, \code{stem},
 \code{merchStem}, \code{bark}, \code{branches}, \code{foliage}.
 }

@@ -1,7 +1,7 @@
 #' Stand biomass from merchantable volume
 #'
-#' Converts gross merchantable volume (m3/ha) to aboveground biomass and its components (t/ha) with
-#' a registered `"toBiomass"` method (see [registerMerchVolumeMethod()]). The method is a
+#' Converts merchantable volume (m3/ha, on the basis of the fitted model; see [merchVolume()]) to
+#' aboveground biomass and its components (t/ha) with a registered `"toBiomass"` method (see [registerMerchVolumeMethod()]). The method is a
 #' whole-chain function `function(x, tables)` returning a `data.table` with `AGB`, `stem`,
 #' `merchStem`, `bark`, `branches`, `foliage`.
 #'
@@ -12,7 +12,7 @@
 #' of [merchVolume()]; the hidden `.mvRow` guard applies here too). A method of direction
 #' `"toVolume"` is rejected. `paramVersion` is filled as for [merchVolume()].
 #'
-#' @param x A `data.table` with `vol` (m3/ha, gross merchantable), `canfi_species`, `juris_id`,
+#' @param x A `data.table` with `vol` (m3/ha, merchantable, on the basis of the fitted model), `canfi_species`, `juris_id`,
 #'   `ecozone`.
 #' @param method A registered `"toBiomass"` method name, a method list with
 #'   `direction = "toBiomass"`, or a bare function with `attr(fun, "direction") <- "toBiomass"`.

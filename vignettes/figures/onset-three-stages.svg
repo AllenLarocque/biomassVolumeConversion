@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 954 430" width="954" height="430" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Onset and the three stages of a Boudewyn-family conversion</title>
+  <desc id="d">Aboveground biomass passes an onset rule, then three stages: stem share, merchantable share and equation 1, to give merchantable volume. Route B (boudewynSplit) runs each stage on its own; the hybrid swaps stage 2 for the inverse of equations 2 and 3; route A (boudewynInverse) solves the whole forward chain for volume at once.</desc>
+  <!-- white background so the figure reads the same in light and dark viewers -->
+  <rect x="0" y="0" width="954" height="430" fill="#ffffff"/>
+
+  <!-- row 1: the chain every member passes through -->
+  <g font-size="12" fill="#222222" text-anchor="middle">
+    <rect x="12" y="20" width="135" height="72" rx="6" fill="#f2f2f2" stroke="#555555"/>
+    <text x="79.5" y="42" font-weight="bold">Input</text>
+    <text x="79.5" y="60">AGB (t/ha), age,</text>
+    <text x="79.5" y="76">species, region</text>
+
+    <rect x="171" y="20" width="135" height="72" rx="6" fill="#fff4dc" stroke="#9a6b00"/>
+    <text x="238.5" y="42" font-weight="bold">Onset rule</text>
+    <text x="238.5" y="60">age ≥ minMerchAge?</text>
+    <text x="238.5" y="76">(ageThreshold, 15)</text>
+
+    <rect x="330" y="20" width="135" height="72" rx="6" fill="#eef3fb" stroke="#2f5d9e"/>
+    <text x="397.5" y="42" font-weight="bold">Stage 1</text>
+    <text x="397.5" y="60">stem share</text>
+    <text x="397.5" y="76">AGB → stemwood</text>
+
+    <rect x="489" y="20" width="135" height="72" rx="6" fill="#eef3fb" stroke="#2f5d9e"/>
+    <text x="556.5" y="42" font-weight="bold">Stage 2</text>
+    <text x="556.5" y="60">merchantable share</text>
+    <text x="556.5" y="76">stemwood → merch.</text>
+
+    <rect x="648" y="20" width="135" height="72" rx="6" fill="#eef3fb" stroke="#2f5d9e"/>
+    <text x="715.5" y="42" font-weight="bold">Stage 3</text>
+    <text x="715.5" y="60">equation 1</text>
+    <text x="715.5" y="76">merch. → volume</text>
+
+    <rect x="807" y="20" width="135" height="72" rx="6" fill="#f2f2f2" stroke="#555555"/>
+    <text x="874.5" y="42" font-weight="bold">Output</text>
+    <text x="874.5" y="60">merchantable volume</text>
+    <text x="874.5" y="76">(m³/ha, model basis)</text>
+  </g>
+  <g stroke="#333333" stroke-width="1.5" fill="none">
+    <line x1="147" y1="56" x2="165" y2="56"/>
+    <line x1="306" y1="56" x2="324" y2="56"/>
+    <line x1="465" y1="56" x2="483" y2="56"/>
+    <line x1="624" y1="56" x2="642" y2="56"/>
+    <line x1="783" y1="56" x2="801" y2="56"/>
+    <line x1="238.5" y1="92" x2="238.5" y2="112"/>
+  </g>
+  <g fill="#333333" stroke="none">
+    <polygon points="163,51 171,56 163,61"/>
+    <polygon points="322,51 330,56 322,61"/>
+    <polygon points="481,51 489,56 481,61"/>
+    <polygon points="640,51 648,56 640,61"/>
+    <polygon points="799,51 807,56 799,61"/>
+    <polygon points="233.5,110 238.5,118 243.5,110"/>
+  </g>
+  <text x="238.5" y="134" font-size="11" fill="#9a6b00" text-anchor="middle">no: volume 0, stages not run</text>
+  <text x="318" y="49" font-size="10" fill="#555555" text-anchor="middle">yes</text>
+
+  <!-- separator -->
+  <line x1="12" y1="152" x2="942" y2="152" stroke="#bbbbbb" stroke-dasharray="4 4"/>
+  <text x="12" y="172" font-size="12" font-weight="bold" fill="#222222">The members fill the stages differently</text>
+
+  <!-- row 2: route B, stage-wise -->
+  <g font-size="11" fill="#222222">
+    <text x="12" y="208" font-weight="bold" font-size="12">Route B, stage-wise</text>
+    <text x="12" y="224">boudewynSplit (the default)</text>
+  </g>
+  <g font-size="11" fill="#222222" text-anchor="middle">
+    <rect x="330" y="188" width="135" height="48" rx="5" fill="#ffffff" stroke="#2f5d9e"/>
+    <text x="397.5" y="208">Tables 6_tb, 7_tb</text>
+    <text x="397.5" y="224">share keyed on AGB</text>
+    <rect x="489" y="188" width="135" height="48" rx="5" fill="#ffffff" stroke="#2f5d9e"/>
+    <text x="556.5" y="208">tableMerch</text>
+    <text x="556.5" y="224">smooth fit with a floor</text>
+    <rect x="648" y="188" width="135" height="48" rx="5" fill="#ffffff" stroke="#2f5d9e"/>
+    <text x="715.5" y="208">eq. 1 (Table 3)</text>
+    <text x="715.5" y="224">solved for volume</text>
+  </g>
+
+  <!-- row 3: hybrid -->
+  <g font-size="11" fill="#222222">
+    <text x="12" y="270" font-weight="bold" font-size="12">Hybrid, stage-wise</text>
+    <text x="12" y="286">boudewynHybrid: route B with</text>
+    <text x="12" y="300">Boudewyn's own stage 2</text>
+  </g>
+  <g font-size="11" fill="#222222" text-anchor="middle">
+    <rect x="330" y="250" width="135" height="48" rx="5" fill="#ffffff" stroke="#888888" stroke-dasharray="4 3"/>
+    <text x="397.5" y="278" fill="#666666">as route B</text>
+    <rect x="489" y="250" width="135" height="48" rx="5" fill="#ffffff" stroke="#2f5d9e" stroke-width="2"/>
+    <text x="556.5" y="270">eq. 2–3 (Tables 4–5)</text>
+    <text x="556.5" y="286">solved for merch.</text>
+    <rect x="648" y="250" width="135" height="48" rx="5" fill="#ffffff" stroke="#888888" stroke-dasharray="4 3"/>
+    <text x="715.5" y="278" fill="#666666">as route B</text>
+  </g>
+  <g stroke="#2f5d9e" stroke-width="1.2" fill="none">
+    <line x1="465" y1="212" x2="483" y2="212"/>
+    <line x1="624" y1="212" x2="642" y2="212"/>
+    <line x1="465" y1="274" x2="483" y2="274"/>
+    <line x1="624" y1="274" x2="642" y2="274"/>
+  </g>
+  <g fill="#2f5d9e" stroke="none">
+    <polygon points="482,208 489,212 482,216"/>
+    <polygon points="641,208 648,212 641,216"/>
+    <polygon points="482,270 489,274 482,278"/>
+    <polygon points="641,270 648,274 641,278"/>
+  </g>
+
+  <!-- row 4: route A, whole-chain -->
+  <g font-size="11" fill="#222222">
+    <text x="12" y="338" font-weight="bold" font-size="12">Route A, whole-chain</text>
+    <text x="12" y="354">boudewynInverse</text>
+    <text x="12" y="368">(and boudewynInverse2007,</text>
+    <text x="12" y="382">on the 2007 printed tables)</text>
+  </g>
+  <rect x="330" y="316" width="453" height="98" rx="6" fill="#fbeeee" stroke="#a23b3b" stroke-width="1.5"/>
+  <g font-size="11" fill="#222222" text-anchor="middle">
+    <text x="556.5" y="336" font-weight="bold">The forward chain, solved for the volume V that gives the AGB</text>
+    <text x="556.5" y="354">V → eq. 1 → merch. stemwood → eq. 2–3 (capped factors) → stemwood</text>
+    <text x="556.5" y="370">→ ÷ stem share of Tables 6–7, keyed on V → AGB(V)</text>
+    <text x="556.5" y="390" fill="#a23b3b">The stages are coupled: the stage 1 share needs V, which only stage 3 gives.</text>
+    <text x="556.5" y="405" fill="#a23b3b">Where several V give the same AGB, the result blends the smallest and largest.</text>
+  </g>
+
+  <!-- both routes end at the output -->
+  <g stroke-width="1.5" fill="none">
+    <path d="M783,212 C820,212 852,170 852,100" stroke="#2f5d9e"/>
+    <path d="M783,364 C850,364 896,300 896,100" stroke="#a23b3b"/>
+  </g>
+  <polygon points="847,101 852,92 857,101" fill="#2f5d9e"/>
+  <polygon points="891,101 896,92 901,101" fill="#a23b3b"/>
+</svg>
