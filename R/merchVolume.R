@@ -1,0 +1,146 @@
+#' Merchantable volume from stand biomass
+#'
+#' Converts aboveground biomass (t/ha) to gross merchantable volume (m3/ha) with a registered
+#' method (see [registerMerchVolumeMethod()]).
+#'
+#' @section Shared rules:
+#' These apply around every method. Required columns are checked first. `AGB` <= 0 gives volume 0.
+#' `NA` `AGB` gives volume 0 with a warning. The method's onset rule decides which rows have any
+#' merchantable volume; the rest get 0 and the method's functions are not called for them (the
+#' onset is applied by `merchVolume()` before any method runs, and `minMerchAge` reaches only the
+#' onset rule). An onset rule that returns `NA` for a row gives that row volume 0, with a warning.
+#' A method result with the wrong length, or with negative or non-finite `vol`, is an
+#' error naming the method. In comparison mode, warnings about the input (`NA` `AGB`, `NA` onset)
+#' are given once per call, not once per method.
+#'
+#' @section Row alignment:
+#' The column name `.mvRow` is reserved: an `x` that has one is an error.
+#' The rows that have volume are passed to the method's functions in input order, and **row `i` of
+#' every output must correspond to row `i` of the input it received**. A member that merges or sorts
+#' by key must restore the received order. As a guard, the received table carries a hidden row-id
+#' column `.mvRow`; when a whole-chain function (or a volume stage) returns a table that still has
+#' a `.mvRow` column, `merchVolume()` checks it and reorders the rows by it. Without that column,
+#' position is trusted. Per-row `lowConfidence` attributes follow the same reordering. `.mvRow` is
+#' never returned to the caller.
+#'
+#' @section Stage and chain signatures:
+#' Stage functions are `stem(x, tables)`, `merch(stem, x, tables)` and
+#' `volume(merchStem, x, tables)`; a whole-chain function is `chain(x, tables)`. The `stem` and
+#' `merch` outputs and the `lowConfidence` of the other stages are combined as described in
+#' [registerMerchVolumeStage()]. Per-row flags that are `NA` count as `FALSE`.
+#'
+#' @section paramVersion:
+#' A method declares the table sets it uses (`tables = <names>`, on the method or on its registered
+#' stages). `paramVersion` is built from `attr(tables, "paramVersion")`, a named list or named
+#' character vector with one version per table set: the declared sets that are present (matched by
+#' name) and not `NA` are joined with `";"` in declared order. It is `NA_character_` when `tables`
+#' has no such attribute, the method declares no sets, or none of the declared sets has a version.
+#' Loading tables and setting the attribute is not part of this package skeleton.
+#'
+#' @param x A `data.table` with one row per point: `AGB` (t/ha, total aboveground biomass of one
+#'   species), `age`, `canfi_species`, `juris_id`, `ecozone`. Mixed stands are one row per species;
+#'   the caller sums volumes.
+#' @param method A registered method name, a method list, a bare function (a whole-chain method
+#'   `function(x, tables)`), or a vector or list of these. More than one method is comparison mode:
+#'   one block of rows per method, in the order given. A plain list is read as ONE method only when
+#'   it has `stages` or `chain` and every name is a method field (`onset`, `stages`, `chain`,
+#'   `tables`, `label`, `direction`, `name`); any other list is a comparison list, resolved element
+#'   by element (registered name, `merchVolumeMethod()` object, method-shaped list or bare function)
+#'   and its element names are ignored, so `merchVolumeMethods()` can be passed or subset directly.
+#'   The fields of a method-shaped list are validated, and the error names the field.
+#' @param tables Table sets passed to the methods (or `NULL`).
+#' @param minMerchAge Minimum age for merchantable volume, passed to the onset rule.
+#' @param intermediates Also return `stem` and `merchStem` (t/ha)?
+#' @return `x` (a copy, input order kept) plus `vol` (m3/ha), `lowConfidence` (logical), `method`
+#'   (the registered name, or the label of an unregistered method), `paramVersion`; with
+#'   `intermediates`, also `stem` and `merchStem`.
+#' @export
+merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge = 15L,
+                        intermediates = FALSE) {
+  x <- .checkInput(x, c("AGB", "age", "canfi_species", "juris_id", "ecozone"))
+  if (!is.numeric(minMerchAge) || length(minMerchAge) != 1L || is.na(minMerchAge) || minMerchAge < 0)
+    stop("`minMerchAge` must be a single non-NA number >= 0.", call. = FALSE)
+  methods <- .resolveMethods(method)
+  for (m in methods) .checkDirection(m, "toVolume", "merchVolume")
+  if (anyNA(x$AGB))
+    warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
+  blocks <- vector("list", length(methods))
+  naOnset <- integer(length(methods))
+  for (i in seq_along(methods)) {
+    r <- .merchVolumeOne(methods[[i]], x, tables, minMerchAge, intermediates)
+    blocks[[i]] <- r$block
+    naOnset[i] <- r$naOnset
+  }
+  if (any(naOnset > 0L))
+    warning(sprintf("The onset rule gave NA for up to %d row(s) (method(s): %s); they get 0 volume.",
+                    max(naOnset),
+                    paste0("'", unique(vapply(methods[naOnset > 0L], function(m) m$name, "")), "'",
+                           collapse = ", ")), call. = FALSE)
+  if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
+}
+
+.merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates) {
+  n <- nrow(x)
+  AGB <- x$AGB
+  AGB[is.na(AGB)] <- 0
+  onset <- .resolveMember("onset", m$onset, m)
+  has <- onset(x, tables, minMerchAge)
+  if (!is.logical(has) || length(has) != n)
+    stop(sprintf("Method '%s': the onset rule must return a logical of length %d.", m$name, n),
+         call. = FALSE)
+  nNA <- sum(is.na(has))
+  has[is.na(has)] <- FALSE
+  idx <- which(has & AGB > 0)
+
+  vol <- stem <- merchStem <- numeric(n)
+  low <- logical(n)
+  k <- length(idx)
+  if (k > 0L) {
+    xs <- .subsetRows(x, idx)
+    data.table::set(xs, j = ".mvRow", value = seq_len(k))
+    if (!is.null(m$chain)) {
+      res <- .alignRows(m$chain(xs, tables), k, m)
+      .checkChainTable(res, k, c("vol", "lowConfidence", "stem", "merchStem"), m)
+      .checkOutput(res$vol, k, "`vol`", m)
+      .checkOutput(res$stem, k, "`stem`", m)
+      .checkOutput(res$merchStem, k, "`merchStem`", m)
+      vol[idx] <- res$vol; stem[idx] <- res$stem; merchStem[idx] <- res$merchStem
+      low[idx] <- .lowFlag(res$lowConfidence, k, m) | .lowFlag(attr(res, "lowConfidence"), k, m)
+    } else {
+      st <- .resolveMember("stem", m$stages$stem, m)(xs, tables)
+      .checkOutput(st, k, "stem stage output", m)
+      ms <- .resolveMember("merch", m$stages$merch, m)(st, xs, tables)
+      .checkOutput(ms, k, "merch stage output", m)
+      vres <- .alignRows(.resolveMember("volume", m$stages$volume, m)(ms, xs, tables), k, m)
+      .checkChainTable(vres, k, c("vol", "lowConfidence"), m)
+      .checkOutput(vres$vol, k, "`vol`", m)
+      flags <- .lowFlag(vres$lowConfidence, k, m) | .lowFlag(attr(vres, "lowConfidence"), k, m) |
+        .lowFlag(attr(vres$vol, "lowConfidence"), k, m) |
+        .lowFlag(attr(st, "lowConfidence"), k, m) | .lowFlag(attr(ms, "lowConfidence"), k, m)
+      vol[idx] <- vres$vol; stem[idx] <- st; merchStem[idx] <- ms
+      low[idx] <- flags
+    }
+  }
+  out <- data.table::copy(x)
+  data.table::set(out, j = "vol", value = vol)
+  data.table::set(out, j = "lowConfidence", value = low)
+  data.table::set(out, j = "method", value = rep(m$name, n))
+  data.table::set(out, j = "paramVersion", value = rep(.paramVersionOf(m, tables), n))
+  if (intermediates) {
+    data.table::set(out, j = "stem", value = stem)
+    data.table::set(out, j = "merchStem", value = merchStem)
+  }
+  list(block = out[], naOnset = nNA)
+}
+
+# A missing flag (NULL) counts as FALSE, and so does an NA entry; a flag of the wrong length is an
+# error.
+.lowFlag <- function(f, n, m) {
+  if (is.null(f)) return(rep(FALSE, n))
+  if (length(f) != n)
+    stop(sprintf("Method '%s': `lowConfidence` has length %d, expected %d.", m$name, length(f), n),
+         call. = FALSE)
+  f <- as.logical(f)
+  f[is.na(f)] <- FALSE
+  f
+}
