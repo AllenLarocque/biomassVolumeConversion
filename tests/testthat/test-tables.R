@@ -193,3 +193,25 @@ test_that("an NFI version is the digest of the set's sorted file:sha256 pairs", 
                                   tb$versions$file == "appendix2_table7_tb.csv")]
   expect_false(identical(paramVersionOf(tb3, "nfi_current"), paramVersionOf(tb, "nfi_current")))
 })
+
+test_that("an NFI set with an incomplete file:sha256 pair in versions has no version", {
+  tb <- fixtureTablesEdited()
+  cur <- which(tb$versions$set == "nfi_current")
+  broken <- function(col, value) {
+    b <- tb
+    b$versions <- data.table::copy(tb$versions)
+    data.table::set(b$versions, i = cur[2], j = col, value = value)
+    b
+  }
+  expect_identical(paramVersionOf(broken("sha256", NA_character_), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("sha256", ""), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("file", NA_character_), "nfi_current"), NA_character_)
+  expect_identical(paramVersionOf(broken("file", ""), "nfi_current"), NA_character_)
+  # the other set keeps its version
+  expect_identical(paramVersionOf(broken("sha256", NA_character_), "nfi_2007"),
+                   paramVersionOf(tb, "nfi_2007"))
+  # a deliberate subset whose pairs are complete still gets a version
+  sub <- tb
+  sub$versions <- tb$versions[-cur[2]]
+  expect_match(paramVersionOf(sub, "nfi_current"), "^NFI-current@[0-9a-f]{8}$")
+})

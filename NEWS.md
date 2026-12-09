@@ -24,4 +24,5 @@
   edit to Table 6_tb or 7_tb, or to the 2007 Tables 4 to 7, used to leave `paramVersion` unchanged,
   so cache keys built on it reused stale volumes. The format (`NFI-current@<8 hex>`,
   `NFI-2007@<8 hex>`) is unchanged; the digits of existing versions change once. `tableMerch`
-  versions are unchanged.
+  versions are unchanged. An NFI set with an incomplete entry in `tables$versions` (a missing file
+  name, or an `NA` or empty SHA-256) has version `NA_character_`.
