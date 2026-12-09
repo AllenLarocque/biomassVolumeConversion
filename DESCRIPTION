@@ -10,7 +10,7 @@ Description: Stand-level conversions in both directions: aboveground biomass to
 License: GPL-3
 Encoding: UTF-8
 Depends: R (>= 4.3)
-Imports: CBMutils, data.table, digest, reproducible
+Imports: CBMutils, data.table, digest, reproducible, stats, utils
 Suggests: testthat (>= 3.0.0)
 Remotes: AllenLarocque/CBMutils@99809d2
 Config/testthat/edition: 3

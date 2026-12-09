@@ -3,6 +3,8 @@
 export(merchVolume)
 export(merchVolumeMethod)
 export(merchVolumeMethods)
+export(merchVolumeTables)
+export(paramVersionOf)
 export(registerMerchVolumeMethod)
 export(registerMerchVolumeOnset)
 export(registerMerchVolumeStage)

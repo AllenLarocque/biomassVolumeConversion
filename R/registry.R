@@ -1,5 +1,5 @@
-# Package-level registries. Nothing is registered at load time except the
-# built-in onset rule (see .onLoad in onset.R).
+# Package-level registries. Filled at load time with the built-in onset rule and the Boudewyn
+# family (see .onLoad in onset.R and boudewyn.R).
 .registry <- new.env(parent = emptyenv())
 .registry$onset <- list()
 .registry$stem <- list()

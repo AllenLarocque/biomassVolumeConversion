@@ -156,7 +156,8 @@ test_that("each entry point rejects the other direction", {
 test_that("merchVolumeMethods lists by direction", {
   rm <- registerToys(); on.exit(rm(), add = TRUE)
   expect_true(all(c("toySplit", "toyChain", "toyForward") %in% names(merchVolumeMethods())))
-  expect_equal(names(merchVolumeMethods("toBiomass")), "toyForward")
+  expect_true("toyForward" %in% names(merchVolumeMethods("toBiomass")))
+  expect_true(all(vapply(merchVolumeMethods("toBiomass"), function(m) m$direction, "") == "toBiomass"))
   expect_false("toyForward" %in% names(merchVolumeMethods("toVolume")))
   expect_error(merchVolumeMethods("sideways"), "direction")
 })
