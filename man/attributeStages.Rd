@@ -90,6 +90,11 @@ product of the ratios equals \code{total} whenever no ratio is \code{NA}. Any st
 volume makes the product \code{NA}, while \code{total} may still be defined (for example volumes 0, 80, 0,
 0 give ratios \code{NA}, 0, 1 and \code{total} 1).
 
+Each evaluation path (each method's run and each mixed step) works on its own copy of \code{x}, passed
+through that path's stages in order. A mixed step starts from a fresh copy: an edit that a stem
+stage makes to \code{x} by reference does not reach a mixed step that uses its stem output. Stages
+should not pass information downstream by editing \code{x}.
+
 \code{from} and \code{to} must use the same onset rule (the same function, whether given by registered name
 or directly), so that the same rows have volume at every step. Warnings about the input (\code{NA}
 \code{AGB}, \code{NA} onset) are given once.

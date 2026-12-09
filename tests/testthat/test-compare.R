@@ -397,7 +397,7 @@ test_that("exact-1 invariants hold at the edges of the inverse's ambiguous range
     }
   }
   edges <- (lo + hi) / 2
-  expect_equal(edges, c(60.247087382161, 62.210357777489), tolerance = 1e-6)  # Codex's re-review
+  expect_true(all(abs(edges - c(60.247087382161, 62.210357777489)) < 1e-6))  # Codex's re-review
   B <- sort(c(edges, edges - 1e-6, edges + 1e-6))
   expect_equal(ambV(edges + c(-1e-6, 1e-6, -1e-6, 1e-6)[c(1, 3)]), c(FALSE, TRUE))
   expect_equal(ambV(edges + 1e-6), c(TRUE, FALSE))
@@ -470,4 +470,52 @@ test_that("a result without failures carries no stale failures attribute", {
   expect_false(is.null(attr(sub, "failures")))
   expect_null(attr(merchVolume(sub, "toySplit"), "failures"))
   expect_null(attr(merchVolume(sub, c("toySplit", "toyChain")), "failures"))
+})
+
+test_that("a mixed step passes one working table through its own stages", {
+  plain <- function(x, tables) x$AGB
+  merchSets <- function(stem, x, tables) { data.table::set(x, j = "factor", value = 2); stem }
+  byFactor <- function(merchStem, x, tables)
+    data.table::data.table(vol = merchStem * x$factor, lowConfidence = FALSE)
+  from <- list(stages = list(stem = plain, merch = merchSets, volume = byFactor), name = "src")
+  to <- list(stages = list(stem = function(x, tables) 2 * x$AGB, merch = function(stem, x, tables) stem,
+                           volume = function(merchStem, x, tables)
+                             data.table::data.table(vol = merchStem, lowConfidence = FALSE)),
+             name = "tgt")
+  x <- data.table::data.table(AGB = 100, age = 50L, canfi_species = 101L, juris_id = "BC",
+                              ecozone = 9L, factor = 1)
+  expect_equal(merchVolume(x, list(from, to))$vol, c(200, 200))
+  a <- attributeStages(x, from, to)
+  expect_equal(a$volAfter[1], 400)
+  expect_equal(a[step == "stem"]$ratio, 2)
+  expect_equal(a$total, rep(1, 3))
+  expect_equal(x$factor, 1)
+})
+
+test_that("a repeated warning shows its count through a custom renderer and keeps distinct classes", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  registerS3method("conditionMessage", "toyRendered", function(c) paste("rendered", c$detail))
+  f <- function(x, tables) {
+    if (any(x$canfi_species == 204L)) stop("no parameters for 204")
+    warning(warningCondition("ignored", class = "toyRendered", detail = "d"))
+    cls <- if (all(x$canfi_species == 101L)) "clsA" else "clsB"
+    warning(warningCondition("same text", class = cls))
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }
+  attr(f, "label") <- "rendered"
+  x <- rbind(toyData(), data.table::data.table(AGB = 30, age = 50L, canfi_species = 304L,
+                                                juris_id = "BC", ecozone = 9L))
+  got <- list()
+  withCallingHandlers(merchVolume(x, list("toySplit", f)),
+                      warning = function(w) {
+                        if (!inherits(w, "mvMethodFailure")) got[[length(got) + 1L]] <<- w
+                        invokeRestart("muffleWarning")
+                      })
+  r <- Filter(function(w) inherits(w, "toyRendered"), got)
+  expect_length(r, 1L)
+  expect_equal(conditionMessage(r[[1]]), "rendered d (given for 2 keys)")
+  expect_s3_class(r[[1]], "mvRepeatedWarning")
+  expect_equal(r[[1]]$detail, "d")
+  expect_length(Filter(function(w) inherits(w, "clsA"), got), 1L)
+  expect_length(Filter(function(w) inherits(w, "clsB"), got), 1L)
 })

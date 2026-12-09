@@ -26,20 +26,32 @@
 
 .reWarn <- function(ws) for (w in ws) warning(w)
 
-# Re-issues the warnings held during the key-by-key pass once per distinct message. `keys` gives the
-# retry key of each warning; a message given for more than one key says for how many distinct keys.
-# The re-issued condition is the first occurrence (class and fields kept), its message extended.
+# Re-issues the warnings held during the key-by-key pass once per distinct class and message.
+# `keys` gives the retry key of each warning. The re-issued condition is the first occurrence (class
+# and fields kept); one given for more than one distinct key also gets the class
+# "mvRepeatedWarning" (first) and the field `nKeys`, and conditionMessage() appends the count, so
+# the count shows whatever renderer the original class has.
 .reWarnCounted <- function(ws, keys) {
   if (!length(ws)) return(invisible())
-  msgs <- vapply(ws, conditionMessage, character(1))
-  for (u in unique(msgs)) {
-    i <- which(msgs == u)
+  ids <- vapply(ws, function(w) paste(c(class(w), conditionMessage(w)), collapse = "\r"), character(1))
+  for (u in unique(ids)) {
+    i <- which(ids == u)
     w <- ws[[i[1L]]]
     nk <- length(unique(keys[i]))
-    if (nk > 1L) w$message <- sprintf("%s (given for %d keys)", u, nk)
+    if (nk > 1L) {
+      w$nKeys <- nk
+      class(w) <- c("mvRepeatedWarning", class(w))
+    }
     warning(w)
   }
   invisible()
+}
+
+#' @export
+conditionMessage.mvRepeatedWarning <- function(c) {
+  inner <- c
+  class(inner) <- setdiff(class(c), "mvRepeatedWarning")
+  sprintf("%s (given for %d keys)", conditionMessage(inner), c$nKeys)
 }
 
 .clip <- function(s, n = 300L) if (nchar(s) > n) paste0(substr(s, 1L, n), " [...]") else s
@@ -206,6 +218,11 @@
 #' volume makes the product `NA`, while `total` may still be defined (for example volumes 0, 80, 0,
 #' 0 give ratios `NA`, 0, 1 and `total` 1).
 #'
+#' Each evaluation path (each method's run and each mixed step) works on its own copy of `x`, passed
+#' through that path's stages in order. A mixed step starts from a fresh copy: an edit that a stem
+#' stage makes to `x` by reference does not reach a mixed step that uses its stem output. Stages
+#' should not pass information downstream by editing `x`.
+#'
 #' `from` and `to` must use the same onset rule (the same function, whether given by registered name
 #' or directly), so that the same rows have volume at every step. Warnings about the input (`NA`
 #' `AGB`, `NA` onset) are given once.
@@ -259,28 +276,30 @@ attributeStages <- function(x, from, to, tables = NULL, minMerchAge = 15L,
   if (k > 0L) {
     xs <- .subsetRows(x, idx)
     data.table::set(xs, j = ".mvRow", value = seq_len(k))
-    # every run and every mixed stage call gets its own copy of the working table, so that edits a
-    # member makes to `x` by reference cannot reach another path
+    # every evaluation path (each run and each mixed step) gets one private copy of the working
+    # table, passed through that path's stages in order, so that edits a member makes to `x` by
+    # reference reach the later stages of its own path and no other path
     fs$run <- .runRows(fm, data.table::copy(xs), tables)
     ts$run <- .runRows(tm, data.table::copy(xs), tables)
     lowMix <- logical(k)
     # Volume with a's stem output, b's merch model and c's volume model, reusing outputs already
     # computed wherever the model and its input are those of a run.
     combo <- function(a, b, c) {
+      xp <- data.table::copy(xs)
       d <- NULL
       if (.sameModel(b$merch, a$merch)) {
         M <- a$run$merch; d <- a
       } else if (.sameModel(a$stem, b$stem)) {
         M <- b$run$merch; d <- b
       } else {
-        M <- .runMerch(b$merch, a$run$stem, data.table::copy(xs), tables, b$m)
+        M <- .runMerch(b$merch, a$run$stem, xp, tables, b$m)
         lowMix <<- lowMix | .lowFlag(attr(M, "lowConfidence"), k, b$m)
       }
       if (!is.null(d)) {
         if (.sameModel(c$volume, d$volume)) return(d$run$vol)
         if (.sameModel(c$stem, d$stem) && .sameModel(c$merch, d$merch)) return(c$run$vol)
       }
-      v <- .runVolume(c$volume, M, data.table::copy(xs), tables, c$m)
+      v <- .runVolume(c$volume, M, xp, tables, c$m)
       lowMix <<- lowMix | v$low
       v$vol
     }
