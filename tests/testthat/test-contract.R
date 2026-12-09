@@ -348,11 +348,12 @@ test_that("onset-NA counts are tracked by method position, not label", {
     expect_warning(out <- merchVolume(x, mk(lab)), "NA for up to 1 row")
     expect_equal(out$vol[1], 0)
   }
-  # two methods with the same label: the larger count is kept
+  # two methods with the same label (distinct names, as comparison mode requires): the larger
+  # count is kept
   onsetFew <- function(x, tables, minMerchAge) c(NA, rep(TRUE, nrow(x) - 1L))
   onsetMore <- function(x, tables, minMerchAge) c(NA, NA, NA, rep(TRUE, nrow(x) - 3L))
   m1 <- merchVolumeMethod(mk("same")); m1$onset <- onsetMore
-  m2 <- merchVolumeMethod(mk("same")); m2$onset <- onsetFew
+  m2 <- merchVolumeMethod(mk("same")); m2$onset <- onsetFew; m2$name <- "same2"
   expect_warning(merchVolume(toyData(), list(m1, m2)), "up to 3 row")
 })
 

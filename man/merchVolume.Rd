@@ -53,6 +53,22 @@ error naming the method. In comparison mode, warnings about the input (\code{NA}
 are given once per call, not once per method.
 }
 
+\section{Comparison mode}{
+
+With more than one method, the result stacks one block of rows per method, in the order given.
+The method names (the \code{method} column) must be distinct: two methods with the same name, such as
+two bare functions both labelled \code{"custom"} or a modified copy of a registered method object, are
+an error naming the duplicates; give each a distinct \code{label} (bare function: \code{attr(fun, "label")}) or \code{name}.
+
+An error from the \strong{first} method stops the call. An error from any later method becomes a
+warning: the method is re-run key by key (\code{canfi_species}, \code{juris_id}, \code{ecozone}), the warning
+names the method, the keys that failed and the first error, and every row of those keys gets
+\code{NA} \code{vol} (and \code{NA} \code{lowConfidence}, \code{stem} and \code{merchStem}), including rows that would
+otherwise get 0 from the onset rule. The rows of the other keys convert as in a call on their
+own. Warnings raised by a later method during a call that then fails are dropped; those of the
+key-by-key re-run are kept.
+}
+
 \section{Row alignment}{
 
 The column name \code{.mvRow} is reserved: an \code{x} that has one is an error.

@@ -13,6 +13,21 @@
 #' error naming the method. In comparison mode, warnings about the input (`NA` `AGB`, `NA` onset)
 #' are given once per call, not once per method.
 #'
+#' @section Comparison mode:
+#' With more than one method, the result stacks one block of rows per method, in the order given.
+#' The method names (the `method` column) must be distinct: two methods with the same name, such as
+#' two bare functions both labelled `"custom"` or a modified copy of a registered method object, are
+#' an error naming the duplicates; give each a distinct `label` (bare function: `attr(fun,
+#' "label")`) or `name`.
+#'
+#' An error from the **first** method stops the call. An error from any later method becomes a
+#' warning: the method is re-run key by key (`canfi_species`, `juris_id`, `ecozone`), the warning
+#' names the method, the keys that failed and the first error, and every row of those keys gets
+#' `NA` `vol` (and `NA` `lowConfidence`, `stem` and `merchStem`), including rows that would
+#' otherwise get 0 from the onset rule. The rows of the other keys convert as in a call on their
+#' own. Warnings raised by a later method during a call that then fails are dropped; those of the
+#' key-by-key re-run are kept.
+#'
 #' @section Row alignment:
 #' The column name `.mvRow` is reserved: an `x` that has one is an error.
 #' The rows that have volume are passed to the method's functions in input order, and **row `i` of
@@ -58,16 +73,17 @@
 merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge = 15L,
                         intermediates = FALSE) {
   x <- .checkInput(x, c("AGB", "age", "canfi_species", "juris_id", "ecozone"))
-  if (!is.numeric(minMerchAge) || length(minMerchAge) != 1L || is.na(minMerchAge) || minMerchAge < 0)
-    stop("`minMerchAge` must be a single non-NA number >= 0.", call. = FALSE)
+  .checkMinMerchAge(minMerchAge)
   methods <- .resolveMethods(method)
   for (m in methods) .checkDirection(m, "toVolume", "merchVolume")
+  .checkDistinctNames(methods)
   if (anyNA(x$AGB))
     warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
   blocks <- vector("list", length(methods))
   naOnset <- integer(length(methods))
   for (i in seq_along(methods)) {
-    r <- .merchVolumeOne(methods[[i]], x, tables, minMerchAge, intermediates)
+    r <- if (i == 1L) .merchVolumeOne(methods[[i]], x, tables, minMerchAge, intermediates)
+    else .merchVolumeExtra(methods[[i]], x, tables, minMerchAge, intermediates)
     blocks[[i]] <- r$block
     naOnset[i] <- r$naOnset
   }

@@ -269,7 +269,7 @@ eq1InverseOn <- function(set = "nfi_current") {
 # unchanged except that age is handled by the onset rule and AGB arrives in t/ha. Reports `stem`
 # and `merchStem` of the forward chain at the solved volume.
 .inverseChainOn <- function(set, name) {
-  function(x, tables) {
+  chain <- function(x, tables) {
     tb <- .needSet(tables, set, sprintf("Method '%s'", name))
     pk <- .paramsByKey(x, tb, sprintf("Method '%s'", name), set)
     n <- nrow(x)
@@ -316,6 +316,9 @@ eq1InverseOn <- function(set = "nfi_current") {
                       name, nUnresolved), call. = FALSE)
     data.table::data.table(vol = volOut, lowConfidence = lowOut, stem = stemOut, merchStem = merchOut)
   }
+  # Stage models for attributeStages(): equations 2-3 and 1 inverted on the same table set.
+  attr(chain, "attributionStages") <- list(merch = eq23InverseOn(set), volume = eq1InverseOn(set))
+  chain
 }
 
 # Volume to biomass: the forward chain (CBMutils::m3ToAGB()) with its components. stem = b_m + b_n +
