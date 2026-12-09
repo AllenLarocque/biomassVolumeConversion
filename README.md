@@ -2,7 +2,8 @@
 
 Stand-level conversions between aboveground biomass and merchantable volume, in both directions:
 
-* `merchVolume()`: aboveground biomass of one species (t/ha) to gross merchantable volume (m³/ha).
+* `merchVolume()`: aboveground biomass of one species (t/ha) to merchantable volume (m³/ha), on
+  the volume basis of the fitted model (see *Volume basis* below).
   A forest simulator such as LandR grows biomass, and a harvest planner such as ws3 plans on
   volume; this function connects the two.
 * `standBiomass()`: merchantable volume to aboveground biomass and its components (t/ha), the
@@ -18,14 +19,17 @@ is part of the output. The vignette `vignette("boudewyn-family")` shows where an
 In a SpaDES project, list the package in `setupProject(packages = )` or in a module's `reqdPkgs`:
 
 ```r
-reqdPkgs = list("AllenLarocque/biomassVolumeConversion")
+reqdPkgs = list("AllenLarocque/biomassVolumeConversion@allen-dev")
 ```
 
 Outside SpaDES:
 
 ```r
-remotes::install_github("AllenLarocque/biomassVolumeConversion")
+remotes::install_github("AllenLarocque/biomassVolumeConversion@allen-dev")
 ```
+
+Until the package reaches the default branch (`main`), install from `allen-dev` as above; after the
+0.1.0 release, use `@v0.1.0`.
 
 The package depends on CBMutils, which holds the Boudewyn equations (the `Remotes` field in
 `DESCRIPTION` pins the version).
@@ -48,6 +52,14 @@ requested methods need:
 It records the SHA-256 of every file. Each result carries a `paramVersion` such as
 `NFI-current@a59eb360;tableMerch@47981475`, so a consumer can put it in its cache keys and a change
 of tables cannot pass unnoticed.
+
+## Volume basis
+
+Every member returns merchantable volume on the basis its Boudewyn model was fitted to, and takes
+volume on that basis in the other direction; the package converts no basis. The 2007 report and
+CBMutils describe that input as gross merchantable volume, except for the published BC fits, which
+used net merchantable volume. Whether the NFI's current (refitted) tables keep the same basis is not
+documented, so this is an open question for every member equally.
 
 ## Biomass to volume: `merchVolume()`
 
@@ -72,6 +84,9 @@ merchVolume(x, tables = tb)
 ```
 
 The first row is younger than `minMerchAge`, so the onset rule gives it no merchantable volume.
+`lowConfidence` flags rows a member considers unreliable (for example, AGB where several volumes give
+the same biomass, or outside the range of a share table). With `intermediates = TRUE` the result also
+has `stem` and `merchStem` (t/ha), the total and merchantable stemwood between the stages.
 
 Give several methods to compare them. The first is the one to use; the others are stacked below it:
 
@@ -84,6 +99,7 @@ merchVolume(x, c("boudewynSplit", "boudewynInverse"), tables = tb)
 #> 4:  10  12 boudewynInverse   0.0
 #> 5:  60  40 boudewynInverse  12.7
 #> 6: 150  90 boudewynInverse 206.9
+#> (columns selected and vol rounded for display)
 ```
 
 If a method after the first cannot convert a key, its rows get `NA` with a warning of class
@@ -98,6 +114,10 @@ ratio between two methods into the part each stage causes.
 | `boudewynHybrid` | `ageThreshold` | `agbKeyed` → `eq23Inverse` → `eq1Inverse` | Boudewyn2007 hybrid (6_tb, eq. 2-3, eq. 1) | `nfi_current` |
 | `boudewynInverse` | `ageThreshold` | whole chain (`CBMutils::AGBtoM3()`) | Boudewyn2007 exact inverse (CBMutils::AGBtoM3) | `nfi_current` |
 | `boudewynInverse2007` | `ageThreshold` | whole chain, as `boudewynInverse` | Boudewyn2007 exact inverse, 2007 printed tables | `nfi_2007` |
+
+Coverage: only `boudewynSplit` converts every key of the current NFI tables. The others stop for
+keys whose Boudewyn Table 5 lookup fails (432 of 1,525 current keys, most in QC and ON; 302 of 893
+for the 2007 member); see `vignette("boudewyn-family")`, section "Over all keys".
 
 The stages:
 
@@ -116,7 +136,7 @@ keyed on the volume it is solving for.
 standBiomass(x, method = "boudewynForward", tables = NULL)
 ```
 
-`x` has `vol` (m³/ha, gross merchantable), `canfi_species`, `juris_id` and `ecozone`. The result
+`x` has `vol` (m³/ha, merchantable, on the basis of the fitted model), `canfi_species`, `juris_id` and `ecozone`. The result
 adds `AGB`, `stem`, `merchStem`, `bark`, `branches` and `foliage` (t/ha). Here `stem` is all
 stemwood (merchantable trees, non-merchantable trees and saplings) and `merchStem` the stemwood of
 merchantable trees.
@@ -127,6 +147,7 @@ standBiomass(v, tables = tb)
 #>    vol       AGB     stem merchStem      bark branches  foliage          method
 #> 1:  50  69.65982 44.63849  24.17872  6.512504 10.86920 7.639621 boudewynForward
 #> 2: 150 120.79779 84.04436  66.03524 11.998161 15.51317 9.242101 boudewynForward
+#> (key and paramVersion columns omitted)
 ```
 
 Where the inverse has a single solution, `boudewynInverse` takes these AGB values back to 50 and
@@ -139,6 +160,9 @@ Where the inverse has a single solution, `boudewynInverse` takes these AGB value
 | `boudewynForward` (default) | whole chain (`CBMutils::m3ToAGB()`) | Boudewyn2007 volume to biomass | `nfi_current` |
 | `boudewynForward2007` | whole chain, as `boudewynForward` | Boudewyn2007 volume to biomass, 2007 printed tables | `nfi_2007` |
 
+Coverage: both forward members use the same Table 5 lookup as the inverse, so they stop for the
+same keys (432 of 1,525 current, 302 of 893 in 2007); see the vignette.
+
 ## Adding methods
 
 `registerMerchVolumeStage()`, `registerMerchVolumeOnset()` and `registerMerchVolumeMethod()` add
@@ -149,10 +173,11 @@ function. Consumers name a method; they need not know how it works.
 
 **1. The national models run one way.** Harvest planners work in merchantable volume, while
 landscape simulators such as LandR produce biomass. Canada's national stand-level models
-(Boudewyn et al. 2007, with parameters served by the NFI) start from gross merchantable volume. In
+(Boudewyn et al. 2007, with parameters served by the NFI) start from merchantable volume. In
 order, they compute the stemwood of merchantable trees (equation 1), add the stemwood of smaller
-trees and saplings (equations 2–3), and spread the total over stemwood, bark, branches and foliage
-(equations 4–7). Nothing in the report goes from biomass back to volume.
+trees and saplings (equations 2–3), divide total stemwood by its share of AGB (equations 4–7) to
+get AGB, and use the same shares to split AGB into stemwood, bark, branches and foliage. Nothing in
+the report goes from biomass back to volume.
 
 **2. Nobody has published the reverse chain.** We found no framework that runs the whole chain
 backwards. The closest is a technical note from the European Commission's Joint Research Centre
@@ -189,25 +214,28 @@ no age or density term, which can overstate stemwood in older, low-density aspen
 al. 2021); this package converts each species separately.
 
 **6. Which parameters, exactly?** The NFI's online tables are a refit of those printed in 2007, and
-the refit is not documented beyond a note that the parameters were updated (NFI, biomass models
-page). Tables 6_tb and 7_tb, keyed on biomass, appeared on the NFI page between 2022 and 2024
-(Internet Archive captures) with no published method. `tableMerch`, the merchantable-share curve of
+the refit is not documented beyond a note that the parameters were updated (NFI, biomass help
+page). Tables 6_tb and 7_tb, keyed on biomass, are not in the 2007 report and have no published
+method; according to the Internet Archive record we were pointed to, they were absent from a
+capture of January 2022 and present in one of March 2024. `tableMerch`, the merchantable-share curve of
 LandRCBM, was fitted by the LandRCBM team in 2025 (CBMutils pull request #66). The package therefore
 records the version of every table it used, and treats the 2007 printed tables as a separate family
 member.
 
-**7. The spread between members is the uncertainty statement.** When one model is applied to every
-cohort, its errors are shared: it is too high or too low for all of them together, and the error
-does not average out over a landscape (Roxburgh & Paul 2025). A per-stand error band would hide
-this. The package instead reports the spread between coherent members. Its default,
+**7. The spread between members shows sensitivity to method choice.** When one fitted model is
+applied to every cohort, its bias and parameter error are shared by all of them and do not shrink
+when cohorts are summed over a landscape (Roxburgh & Paul 2025). The package reports the spread
+between coherent members, which shows how much the choice of method matters. It is not the full
+error: biases shared by every member (equation 1 and its Table 3 are common to all of them) do not
+appear in that spread, so it is a lower bound on the uncertainty from model choice. Its default,
 `boudewynSplit`, is chosen for consistency with LandRCBM, which splits biomass into carbon pools with
 the same tables (LandRCBM_split3pools); it is not claimed to be the most accurate member.
 
 **8. "Volume" is not one quantity.** Provinces measure merchantable volume to different standards
 (minimum diameter, top diameter, stump height, gross or net), and every member returns volume on
-the basis its Boudewyn model was fitted to. There are routes outside the family: tree-level national
-biomass equations (Lambert et al. 2005) combined with national taper models, which give
-merchantable volume to any top diameter (Ung et al. 2013), or models that predict merchantable
+the basis its Boudewyn model was fitted to (see *Volume basis*). There are routes outside the
+family: tree-level national biomass equations (Lambert et al. 2005) combined with national stem
+taper models (Ung et al. 2013), or models that predict merchantable
 volume directly (e.g. Ung et al. 2009). No member has been tested against plot data yet. Québec's
 open temporary-plot inventories carry gross merchantable volume and component biomass on the same
 plots (MRNF 2026), which allows such a test; it is planned.
@@ -248,9 +276,11 @@ plots (MRNF 2026), which allows such a test; it is planned.
   <https://www.donneesquebec.ca/recherche/dataset/placettes-echantillons-temporaires-du-cinquieme-inventaire>
 * National Forest Inventory (accessed 2026-12-08). *Biomass Calculator: model-based,
   volume-to-biomass conversion for forested and vegetated land in Canada* [parameter tables].
-  <https://nfi.nfis.org/en/biomass_models>; Internet Archive captures of 2022-01-21
-  (<https://web.archive.org/web/20220121111432/https://nfi.nfis.org/en/biomass_models>) and
-  2024-03-11 (<https://web.archive.org/web/20240311035624/https://nfi.nfis.org/en/biomass_models>).
+  <https://nfi.nfis.org/en/biomass_models>; *Biomass Calculator Help Page*,
+  <https://nfi.nfis.org/en/biomass_help>. Internet Archive captures of the models page, 2022-01-21
+  and 2024-03-11, not consulted by us directly:
+  <https://web.archive.org/web/20220121111432/https://nfi.nfis.org/en/biomass_models>,
+  <https://web.archive.org/web/20240311035624/https://nfi.nfis.org/en/biomass_models>.
 * Penner, M., Power, K., Muhairwe, C., Tellier, R., Wang, Y. (1997). *Canada's forest biomass
   resources: deriving estimates from Canada's forest inventory.* Information Report BC-X-370.
   Canadian Forest Service, Pacific Forestry Centre.

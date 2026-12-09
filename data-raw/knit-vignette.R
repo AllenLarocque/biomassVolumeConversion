@@ -9,7 +9,10 @@
 # Google Drive, which may need googledrive credentials (googledrive::drive_auth()).
 #
 # Steps:
-# 1. install this package into a temporary library, so the vignette uses this version;
+# 1. load this package from source with pkgload::load_all(), so the vignette uses this version
+#    (if pkgload is not available, it is installed into a throwaway library in tempdir(): a
+#    departure from the rule of no ad hoc installs, limited to the package under development and
+#    deleted with the session);
 # 2. download every table set into tempdir() with merchVolumeTables(), retrying, since
 #    nfi.nfis.org is sometimes unreachable (files already downloaded are reused on a retry);
 # 3. compute the summaries over all keys (data-raw/familySummary.R; about 15-20 minutes);
@@ -19,15 +22,23 @@ pkgRoot <- normalizePath(".")
 if (!file.exists(file.path(pkgRoot, "vignettes", "boudewyn-family.Rmd.orig")))
   stop("Run this script from the root of the biomassVolumeConversion package.")
 
-options(reproducible.inputPaths = NULL)   # download into tempdir(), not a shared input folder
+# Download into tempdir(), never into a shared input folder: no shared input lookup, and
+# prepInputs()' scratch folder inside this session's tempdir() too (a site profile may point
+# reproducible.tempPath at a shared folder).
+options(reproducible.inputPaths = NULL,
+        reproducible.tempPath = file.path(tempdir(), "reproducibleTemp"))
 
-tmpLib <- file.path(tempdir(), "lib")
-dir.create(tmpLib, showWarnings = FALSE)
-utils::install.packages(pkgRoot, repos = NULL, type = "source", lib = tmpLib, quiet = TRUE)
-.libPaths(c(tmpLib, .libPaths()))
-library(biomassVolumeConversion)
-message("biomassVolumeConversion ", utils::packageVersion("biomassVolumeConversion"), " from ",
-        find.package("biomassVolumeConversion"))
+if (requireNamespace("pkgload", quietly = TRUE)) {
+  pkgload::load_all(pkgRoot, export_all = FALSE, helpers = FALSE, quiet = TRUE)
+  message("biomassVolumeConversion loaded from source (pkgload) at ", pkgRoot)
+} else {
+  tmpLib <- file.path(tempdir(), "lib")
+  dir.create(tmpLib, showWarnings = FALSE)
+  utils::install.packages(pkgRoot, repos = NULL, type = "source", lib = tmpLib, quiet = TRUE)
+  .libPaths(c(tmpLib, .libPaths()))
+  library(biomassVolumeConversion)
+  message("biomassVolumeConversion installed into ", tmpLib)
+}
 
 tb <- NULL
 for (attempt in 1:30) {
@@ -49,11 +60,11 @@ message("Summaries computed in ", format(round(Sys.time() - t0, 1)))
 print(cov$overall)
 
 owd <- setwd(file.path(pkgRoot, "vignettes"))
-on.exit(setwd(owd), add = TRUE)
 unlink(Sys.glob("figures/bf-*"))
 env <- new.env()
 assign("tb", tb, envir = env)
 assign("cov", cov, envir = env)
 assign("bc", bc, envir = env)
 knitr::knit("boudewyn-family.Rmd.orig", "boudewyn-family.Rmd", envir = env, quiet = TRUE)
+setwd(owd)
 message("Knitted vignettes/boudewyn-family.Rmd")

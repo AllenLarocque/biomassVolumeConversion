@@ -1,9 +1,9 @@
 Package: biomassVolumeConversion
 Title: Stand-Level Conversion Between Aboveground Biomass and Merchantable Volume
-Version: 0.0.0.9000
+Version: 0.1.0
 Authors@R: person("Allen", "Larocque", email = "38874024+AllenLarocque@users.noreply.github.com", role = c("aut", "cre"))
 Description: Stand-level conversions in both directions: aboveground biomass to
-    gross merchantable volume ('merchVolume()') and merchantable volume to
+    merchantable volume ('merchVolume()') and merchantable volume to
     aboveground biomass ('standBiomass()'). Conversions are registered
     methods built from swappable stages (stem, merchantable fraction, volume) and an
     onset rule that decides which stands have merchantable volume.
@@ -13,6 +13,7 @@ Depends: R (>= 4.3)
 Imports: CBMutils, data.table, digest, reproducible, stats, utils
 Suggests: googledrive, knitr, rmarkdown, testthat (>= 3.0.0)
 VignetteBuilder: knitr
+Config/Needs/vignette: ggplot2, patchwork
 Remotes: AllenLarocque/CBMutils@99809d2
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

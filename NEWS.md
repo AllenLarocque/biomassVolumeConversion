@@ -1,4 +1,4 @@
-# biomassVolumeConversion 0.0.0.9000 (development version)
+# biomassVolumeConversion 0.1.0
 
 * Package skeleton: the `merchVolume()` (biomass to volume) and `standBiomass()` (volume to
   biomass) contracts, registries for onset rules, stage models and methods (with a `direction`),

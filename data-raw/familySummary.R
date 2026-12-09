@@ -5,9 +5,10 @@
 #   (canfi_species/juris_id/ecozone) of its own table set's Table 3 it converts, and the failing
 #   keys by jurisdiction. Each key is tried on its own, at AGB 100 t/ha and age 100 (to-volume
 #   members) or at 100 m3/ha (to-biomass members); see .coverKeys().
-# familyBCSummary(tables): for every BC key of the current Table 3, the largest departure of the
-#   boudewynSplit / boudewynInverse volume ratio from 1 over AGB 5-300 t/ha, the AGB where it
-#   happens, and the stage (forward attribution) that causes most of it there.
+# familyBCSummary(tables): for every BC key of the current Table 3, the largest
+#   boudewynSplit / boudewynInverse volume ratio over AGB 5-300 t/ha, the AGB where it occurs and
+#   the stage (forward attribution) with the largest step ratio there; also the smallest ratio, its
+#   AGB and the stage with the smallest step ratio there.
 
 library(data.table)
 
@@ -84,15 +85,19 @@ familyBCSummary <- function(tables, agb = seq(5, 300, by = 0.5), age = 100L) {
     tot <- unique(a[, .(row, AGB, total)])
     tot <- tot[is.finite(total) & total > 0]
     if (!nrow(tot)) return(data.table::data.table(k, ok = FALSE, error = "no finite ratio"))
-    w <- tot[which.max(abs(log(total)))]
+    w <- tot[which.max(total)]
     st <- a[row == w$row & is.finite(ratio) & ratio > 0]
-    s <- st[which.max(abs(log(ratio)))]
+    s <- st[step != "volume"][which.max(ratio)]   # both routes share eq. 1: volume step is 1
+    wm <- tot[which.min(total)]
+    sm <- a[row == wm$row & is.finite(ratio) & ratio > 0]
     data.table::data.table(k, ok = TRUE, error = NA_character_, AGB = w$AGB, ratio = w$total,
                            volInverse = st[1L, volBefore], volSplit = st[.N, volAfter],
                            lowConfidence = st[1L, lowConfidence],
                            stage = s$step, stageRatio = s$ratio,
                            stemRatio = st[step == "stem", ratio],
                            merchRatio = st[step == "merch", ratio],
+                           minAGB = wm$AGB, minRatio = wm$total,
+                           minStage = sm[step != "volume"][which.min(ratio), step],
                            lastOver6pct = tot[abs(total - 1) > 0.06, if (.N) max(AGB) else NA_real_])
   })
   data.table::rbindlist(out, fill = TRUE)

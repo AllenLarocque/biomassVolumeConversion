@@ -16,7 +16,7 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.path =
 # Objects passed in by data-raw/knit-vignette.R: tb (merchVolumeTables()), cov (familyCoverage()),
 # bc (familyBCSummary()).
 stopifnot(exists("tb"), exists("cov"), exists("bc"))
-library(biomassVolumeConversion)
+if (!"package:biomassVolumeConversion" %in% search()) library(biomassVolumeConversion)
 library(data.table)
 library(ggplot2)
 theme_set(theme_bw(base_size = 11) +
@@ -28,6 +28,7 @@ key4 <- sp4[, .(canfi_species, juris_id = "BC", ecozone = 9L, species)]
 memberCols <- c(boudewynSplit = "#2f5d9e", boudewynHybrid = "#3a9a8f",
                 boudewynInverse = "#a23b3b", boudewynInverse2007 = "#d08c2b")
 fmt <- function(v, d = 2) formatC(v, format = "f", digits = d, big.mark = ",")
+big <- function(v) formatC(v, format = "d", big.mark = ",")
 kbl <- function(d, ...) knitr::kable(d, format = "pipe", ...)
 ```
 
@@ -45,13 +46,16 @@ Computed with these parameter tables (`merchVolumeTables()`; full SHA-256 in `tb
 **The forward chain.** Boudewyn et al. (2007) fitted, for each species, province or territory and
 ecozone (a *key* in this package), a chain of stand-level models from 133,786 provincial plots:
 
-1. equation 1 gives the stemwood of merchantable-sized trees, $b_m = a V^b$, from gross merchantable
-   volume $V$ (m³/ha; Table 3 of the NFI tables);
-2. equation 2 multiplies $b_m$ by a *non-merchantable factor*, $k + a\,b_m^{\,b}$, to add the
-   stemwood of trees too small to be merchantable, and equation 3 does the same for saplings
-   (Tables 4 and 5). Both factors have an upper limit, the *cap*: the authors set it at the largest
-   factor expected from their data, so that the power curve cannot inflate biomass without bound
-   where $b_m$ is small;
+1. equation 1 gives the stemwood of merchantable-sized trees, $b_m = a V^b$, from merchantable
+   volume $V$ (m³/ha; Table 3 of the NFI tables). The report describes $V$ as gross merchantable
+   volume, except for the published BC fits, which used net volume; whether the current, refitted
+   tables keep that basis is not documented. Every member works on the basis of the fitted model;
+2. equation 2 multiplies $b_m$ by a *non-merchantable factor*, $k + a\,b_m^{\,b}$, which gives the
+   stemwood of merchantable and non-merchantable trees together (Table 4); equation 3 multiplies
+   that amount by a *sapling factor* to add saplings (Table 5). Each factor has an upper limit, the
+   *cap*, set by the authors at the largest factor expected from their data, so that the power
+   curve cannot inflate biomass without bound where $b_m$ is small; CBMutils also keeps each factor
+   at least 1. When both caps bind, total stemwood is $b_m$ times the product of the two caps;
 3. equations 4–7 split total AGB into stemwood, bark, branches and foliage with shares that depend
    on volume (Tables 6 and 7). Outside a volume range (`vol_min` to `vol_max`) the shares are held
    at their values at the range's ends.
@@ -64,9 +68,8 @@ A Joint Research Centre note inverts equation 1 alone, to get volume from mercha
 EU's version of the Canadian carbon model (Pilli & Blujdea 2017). The Centre's 2026 methods report
 names the mismatch this causes: the harvest tool converts biomass back to volume with constant bark
 and density factors, while the forward models are non-linear and change with stand development,
-and it advises looking at mature stands to limit the error (Blujdea et al. 2026). Nor is there a
-Canadian replacement to turn to: no alternatives exist to the allometric models CBM-CFS3 uses
-(Metsaranta et al. 2017).
+and it advises looking at mature stands to limit the error (Blujdea et al. 2026). In Canada,
+Metsaranta et al. (2017) observed that CBM-CFS3 had no alternative allometric models to switch to.
 
 **A calibration problem.** Estimating $x$ from a model fitted to predict $y$ from $x$ is known in
 statistics as *calibration*. The *classical* estimator solves the fitted model for $x$; the *inverse*
@@ -92,9 +95,10 @@ no merchantable volume, whatever its biomass.
 
 **Known weak points of the forward models.**
 
-* The 2007 authors report a small positive bias in the non-merchantable and sapling factors, mostly
-  in stands with small or few trees, and also that the true factors are probably larger than
-  predicted, because some plots did not record the smallest trees. The caveat cuts both ways.
+* Boudewyn et al. (2007) warn in two directions. Against their calibration plots, the predicted
+  non-merchantable and sapling factors run slightly high, above all where trees are few or small.
+  Yet those plots may themselves undercount small trees, since some skipped the smallest stems, so
+  the real factors could be higher than predicted.
 * An evaluation of CBM-CFS3 against NFI ground plots found the non-merchantable component biased
   for 11 of 16 leading species, always too high (Shaw et al. 2014).
 * The models have no age or density term. In aspen-dominated stands of the Prairie provinces, this
@@ -104,8 +108,8 @@ no merchantable volume, whatever its biomass.
   species row separately.
 
 **Parameter versions.** The NFI serves two sets: the current tables and an "old version (as
-published)" (files `*_v2.csv`). The NFI says only that the parameters were updated from those of the
-report. Figure 1 shows how far apart the two sets are for equation 1 alone, at 100 m³/ha, over the
+published)" (files `*_v2.csv`). The NFI says only, on its biomass help page, that the parameters were
+updated from those of the report. Figure 1 shows how far apart the two sets are for equation 1 alone, at 100 m³/ha, over the
 keys they share.
 
 ```{r refit}
@@ -138,19 +142,23 @@ c6tb <- unique(tb$nfi_current$table6_tb[, .(canfi_species, juris_id, ecozone, n6
 cc <- merge(c6, c6tb, by = c("canfi_species", "juris_id", "ecozone"))
 ```
 
-Tables 6_tb and 7_tb, keyed on AGB, appeared on the NFI page between 2022 and 2024 (Internet
-Archive captures) with no published method. Their `count` column equals that of the current
+Tables 6_tb and 7_tb, keyed on AGB, are not in the 2007 report and have no published method.
+According to the Internet Archive record we were pointed to (we could not open it from here), they
+were absent from a capture of January 2022 and present in one of March 2024. Their `count` column equals that of the current
 Table 6 for `r sum(cc$n6 == cc$n6tb)` of the `r nrow(cc)` keys the two share, which suggests a refit
 on the same plots as the *current* set. So the package uses them only with the current set: there
 is no 2007 version of route B. `tableMerch`, the merchantable-share curve that route B uses, was
 fitted by the LandRCBM team to simulated output of equations 2–3 (CBMutils pull request #66).
 
-**Errors do not average out.** One stand-level model applied to every cohort is wrong in the same
-direction for all of them, so its error survives aggregation to a landscape (Roxburgh & Paul 2025).
-In a study of how errors build up in biomass estimates, the choice of model was the largest single
-source of error (Picard et al. 2015). A per-cohort error band would understate this. The package
-therefore reports the spread between members, and names its default, `boudewynSplit`, as a choice
-for consistency with LandRCBM, not as the most accurate member.
+**What the spread between members means.** When one fitted model is applied to every cohort, its
+bias and parameter error are shared by all of them, so they do not shrink when cohorts are summed
+over a landscape (Roxburgh & Paul 2025). In one study of how errors build up in biomass estimates,
+the choice of model was the largest source of error (Picard et al. 2015). The spread between the
+members shown here measures the sensitivity of results to the choice of method. It is not the full
+error: biases that all members share (equation 1 and its Table 3 are common to every member) are
+absent from it, so it is a lower bound on the uncertainty from model choice. The package names its
+default, `boudewynSplit`, as a choice for consistency with LandRCBM, not as the most accurate
+member.
 
 # 2. Onset and the three stages
 
@@ -165,9 +173,9 @@ knitr::include_graphics("figures/onset-three-stages.svg")
 * **Stage 1, stemwood share of AGB.** Route A uses Tables 6–7, keyed on volume and held constant
   below `vol_min`. Route B uses Tables 6_tb–7_tb, the same kind of model keyed on AGB, held
   constant below `biom_min`.
-* **Stage 2, merchantable share of total stemwood.** Route A inverts equations 2–3. Under the cap,
-  the share is constant; above it, it rises along the power curve. Route B uses `tableMerch`, a
-  smooth curve $\max(k - e^{-a(s - b)}, \text{floor})$ in total stemwood $s$, fitted to output of
+* **Stage 2, merchantable share of total stemwood.** Route A inverts equations 2–3. While the caps
+  bind, the share is constant; beyond, it rises along the power curves. Route B uses `tableMerch`, a
+  fitted smooth curve with a floor, $\max(k - e^{-a(s - b)}, \text{floor})$ in total stemwood $s$, fitted to output of
   equations 2–3. Its floor plays the part of the cap.
 * **Stage 3, volume from merchantable stemwood.** Both routes invert equation 1:
   $V = (b_m / a)^{1/b}$. Any error here is shared by every member.
@@ -200,7 +208,8 @@ basis <- Reduce(function(a, b) merge(a, b, by = "canfi_species"), list(
   sp4[, .(canfi_species, species)],
   t3[, .(canfi_species, `eq. 1 n` = count, `eq. 1 rmse` = fmt(rmse))],
   t4[, .(canfi_species, `eq. 2 n` = count, `eq. 2 rmse` = fmt(rmse, 3), `eq. 2 cap` = fmt(cap))],
-  t5[, .(canfi_species, `eq. 3 n` = n5, `eq. 3 cap` = fmt(cap5, 3))],
+  t5[, .(canfi_species, `eq. 3 n` = n5, `eq. 3 rmse` = formatC(rmse5, format = "f", digits = 4),
+         `eq. 3 cap` = fmt(cap5, 3))],
   t6[, .(canfi_species, `T6 n` = count)],
   t7[, .(canfi_species, `vol_min` = fmt(vol_min))],
   t6tb[, .(canfi_species, `T6_tb n` = count)],
@@ -210,9 +219,11 @@ basis[, canfi_species := NULL]
 kbl(basis, caption = "Table 1. Data basis of each stage, BC ecozone 9 (current NFI tables; equation 3 is keyed on genus).")
 ```
 
-The striking column is equation 2: a handful of `n` per species (against hundreds for equation 1
-and the share models), and caps of 4 to 10. Under the cap, total stemwood is up to that many times
-merchantable stemwood, and the cap decides the share in every young stand.
+The striking column is equation 2: a few dozen `n` at most per species (against hundreds for
+equation 1 and the share models for three of the four species; black spruce has only
+`r t3[canfi_species == 101L, count]` throughout), and caps of 4 to 10. While the caps bind, total
+stemwood is that many times merchantable stemwood (times the sapling cap, about 1.02), and the caps
+decide the share in every young stand.
 
 # 3. The members
 
@@ -243,8 +254,9 @@ kbl(mtab, caption = "Table 2. Registered biomass-to-volume members (`merchVolume
   Appendix 7, and each species is given its class from that appendix.
 
 The reverse direction, `standBiomass()`, has `boudewynForward` and `boudewynForward2007`: the
-forward chain on each table set. Where route A's inverse is unique, going forward and back returns
-the starting volume exactly. Where it is not, it need not:
+forward chain on each table set. Where route A's inverse is unique and the onset rule is met, going
+forward and back with the same tables returns the starting volume within the solver's numerical
+tolerance. Where it is not unique, it need not:
 
 ```{r roundtrip, echo = TRUE}
 v <- data.table(vol = c(2, 20, 80, 200), canfi_species = 105L, juris_id = "BC", ecozone = 9L)
@@ -257,7 +269,7 @@ cbind(v[, .(vol)], AGB = round(b$AGB, 2), volBack = round(back$vol, 4),
 
 `r fmt(b$AGB[2])` t/ha of white spruce is in the range where several volumes give the same AGB
 (see "A jump at 60 t/ha" below), so the inverse returns a blend, flagged low confidence, not the
-20 m³/ha we started from. The 2 m³/ha row returns exactly but is flagged too, for another
+20 m³/ha we started from. The 2 m³/ha row returns its volume but is flagged too, for another
 reason: it is below `vol_min`, where the stemwood share of Tables 6–7 is held constant.
 
 # 4. Disagreement
@@ -297,13 +309,32 @@ gap <- rel[method == "boudewynInverse", .(
   maxRatio = max(volB / vol), atAGB = AGB[which.max(volB / vol)],
   above100 = max(abs(volB[AGB >= 100] / vol[AGB >= 100] - 1)))
   , by = species]
+gap[, young := 1 / agb10]   # route B / route A at 10 t/ha
+three <- rel[method %in% c("boudewynInverse", "boudewynHybrid") & AGB >= 100,
+             max(abs(vol / volB - 1))]
+v07 <- merge(cmp[method == "boudewynInverse2007", .(species, AGB, v07 = vol)],
+             cmp[method == "boudewynInverse", .(species, AGB, vA = vol)], by = c("species", "AGB"))
+v07 <- v07[vA > 0 & v07 > 0 & AGB >= 5]
+r07hi <- range(v07[AGB >= 100, v07 / vA])
+r07lo <- range(v07[AGB < 100, v07 / vA])
+r07sp <- v07[AGB >= 100, .(lo = min(v07 / vA), hi = max(v07 / vA)), by = species]
 ```
 
-The members agree closely once stands are large: above 100 t/ha, route B and route A differ by at
-most `r fmt(100 * max(gap$above100), 1)` % for these four species. They part in young stands and in
-the *take-off*, the range where merchantable volume starts to rise quickly. There, route B gives up
-to `r fmt(max(gap$maxRatio))` times route A's volume (`r gap[which.max(maxRatio), species]` at
-`r gap[which.max(maxRatio), atAGB]` t/ha). `r if (!is.null(fail4)) sprintf("Some members could not convert some of these keys (%s).", paste(unique(fail4$method), collapse = ", ")) else "Every member converts all four keys."`
+The three members on the current tables agree closely once stands are large: above 100 t/ha, route
+B and route A differ by at most `r fmt(100 * max(gap$above100), 1)` % for these four species, and
+the hybrid and route A stay within `r fmt(100 * three, 1)` % of route B. They part in young stands
+and in the *take-off*, the range where merchantable volume starts to rise quickly. In young stands
+route B gives less: at 10 t/ha its volume is `r paste(sprintf("%s× route A's for %s", fmt(gap$young), gap$species), collapse = ", ")`.
+In the take-off it gives more: up to `r fmt(max(gap$maxRatio))` times route A's volume
+(`r gap[which.max(maxRatio), species]` at `r gap[which.max(maxRatio), atAGB]` t/ha; on Figure 3,
+which plots each member over route B, route A sits at `r fmt(1 / max(gap$maxRatio))` there).
+Ratios in the text are route B / route A unless stated, as in Figures 6 and 7.
+
+The 2007 printed tables move volume more than the choice between routes A and B does.
+Above 100 t/ha, `boudewynInverse2007` gives `r fmt(r07hi[1])` to `r fmt(r07hi[2])` times route A's
+volume for these species (`r paste(sprintf("%s %s–%s", r07sp$species, fmt(r07sp$lo), fmt(r07sp$hi)), collapse = "; ")`);
+between 5 and 100 t/ha the ratio ranges from `r fmt(r07lo[1])` to `r fmt(r07lo[2])`. Both members
+solve the same chain; only the parameter version differs. `r if (!is.null(fail4)) sprintf("Some members could not convert some of these keys (%s).", paste(unique(fail4$method), collapse = ", ")) else "Every member converts all four keys."`
 
 ## Stage 1: the stemwood share
 
@@ -329,7 +360,8 @@ ggplot(s1, aes(AGB, share, colour = route)) +
   labs(x = "AGB (t/ha)", y = "stemwood / AGB", colour = NULL)
 ```
 
-The two stage 1 models are fitted to the same plots but keyed on different quantities, and they
+The two stage 1 models were probably fitted to the same plots (the plot counts match) but are keyed
+on different quantities, and they
 differ most in small stands, where route A holds its share at the value for `vol_min` and route B
 at the value for `biom_min`. This is where all of the young-stand gap comes from.
 
@@ -434,40 +466,52 @@ shares change quickly with AGB.
 
 For white spruce in BC ecozone 9 (key 105/BC/9), route A's forward curve has a dip: AGB first rises
 with volume, falls back slightly as the equation 2 cap stops binding, then rises again. Over that
-range several volumes give the same AGB, and `boudewynInverse` blends between them.
+range several volumes give the same AGB, and `boudewynInverse` blends between them. The hybrid has
+a dip of its own: its stage 2 (equations 2–3 solved for merchantable stemwood) has a range of total
+stemwood where several merchantable stemwood values fit, and it blends there too. The forward
+attribution passes through the hybrid (its first step swaps route A's stage 1 for route B's), so it
+crosses both ranges.
 
 ```{r jump}
 xj <- data.table(AGB = c(59.75, 60, 60.25, 61, 62, 62.5, 65), age = 100L, canfi_species = 105L,
                  juris_id = "BC", ecozone = 9L)
-jv <- merchVolume(xj, c("boudewynSplit", "boudewynInverse"), tables = tb)
+jv <- merchVolume(xj, c("boudewynSplit", "boudewynInverse", "boudewynHybrid"), tables = tb)
 jw <- dcast(jv, AGB ~ method, value.var = "vol")
-jl <- jv[method == "boudewynInverse", .(AGB, lowConfidence)]
+jl <- dcast(jv[method != "boudewynSplit"], AGB ~ method, value.var = "lowConfidence")
+setnames(jl, c("boudewynInverse", "boudewynHybrid"), c("lowA", "lowH"))
 jf <- attributeStages(xj, "boudewynInverse", "boudewynSplit", tables = tb, order = "forward")
 jr <- attributeStages(xj, "boudewynInverse", "boudewynSplit", tables = tb, order = "reverse")
 jt <- Reduce(function(a, b) merge(a, b, by = "AGB"), list(
-  jw, jl, jf[step == "stem", .(AGB, stemF = ratio)], jf[step == "merch", .(AGB, merchF = ratio)],
+  jw, jl, jf[step == "stem", .(AGB, stemF = ratio, lowAtt = lowConfidence)], jf[step == "merch", .(AGB, merchF = ratio)],
   jr[step == "stem", .(AGB, stemR = ratio)], jr[step == "merch", .(AGB, merchR = ratio)]))
 # ambiguous range on a fine grid
 xf <- data.table(AGB = seq(55, 70, by = 0.01), age = 100L, canfi_species = 105L, juris_id = "BC",
                  ecozone = 9L)
 fv <- merchVolume(xf, "boudewynInverse", tables = tb)
 amb <- range(xf$AGB[fv$lowConfidence])
-kbl(jt[, .(`AGB (t/ha)` = fmt(AGB), `inverse vol` = fmt(boudewynInverse, 1),
-           `split vol` = fmt(boudewynSplit, 1), `low confidence` = lowConfidence,
+fh <- merchVolume(xf, "boudewynHybrid", tables = tb)
+ambH <- range(xf$AGB[fh$lowConfidence])
+kbl(jt[, .(`AGB (t/ha)` = fmt(AGB), `route A vol` = fmt(boudewynInverse, 1),
+           `hybrid vol` = fmt(boudewynHybrid, 1), `route B vol` = fmt(boudewynSplit, 1),
+           `low conf. A` = lowA, `low conf. hybrid` = lowH, `low conf. attribution` = lowAtt,
            `stem (fwd)` = fmt(stemF), `merch (fwd)` = fmt(merchF),
            `stem (rev)` = fmt(stemR), `merch (rev)` = fmt(merchR))],
-    caption = "Table 5. White spruce, BC ecozone 9, age 100: volumes and stage ratios around the jump.")
+    caption = "Table 5. White spruce, BC ecozone 9, age 100: volumes, low-confidence flags (route A, hybrid, and attributeStages(), which combines every step) and stage ratios around the jump.")
 ```
 
-On a 0.01 t/ha grid, the inverse is ambiguous from `r fmt(amb[1])` to `r fmt(amb[2])` t/ha. Just
-below that range, at 60 t/ha, route A still takes its smallest solution, so the ratio route B /
-route A is near its peak, and the forward attribution puts a stem ratio of
-`r fmt(jt[AGB == 60, stemF])` on stage 1; a quarter of a tonne lower it is
-`r fmt(jt[AGB == 59.75, stemF])`, and at 65 t/ha it is `r fmt(jt[AGB == 65, stemF])`. The reverse
-order splits the same total as `r fmt(jt[AGB == 60, stemR])` (stem) and
-`r fmt(jt[AGB == 60, merchR])` (merch). None of these single values is typical; Figure 6 is the
-honest picture. The jump is a property of route A (the inverse of a forward curve with a dip), not
-of the stands.
+On a 0.01 t/ha grid, the solver flags the hybrid's stage 2 as ambiguous from `r fmt(ambH[1])` to
+`r fmt(ambH[2])` t/ha, and route A as ambiguous from `r fmt(amb[1])` to `r fmt(amb[2])` t/ha (route
+A flags a point where its candidate volumes are more than 0.5 m³/ha apart). Between 59.75 and
+60 t/ha route A's own volume barely moves (`r fmt(jt[AGB == 59.75, boudewynInverse])` to
+`r fmt(jt[AGB == 60, boudewynInverse])` m³/ha); the hybrid jumps from
+`r fmt(jt[AGB == 59.75, boudewynHybrid], 1)` to `r fmt(jt[AGB == 60, boudewynHybrid], 1)` m³/ha as it
+leaves its own blend. So the forward stem ratio, which is hybrid / route A, goes from
+`r fmt(jt[AGB == 59.75, stemF])` to `r fmt(jt[AGB == 60, stemF])`, and then falls to
+`r fmt(jt[AGB == 65, stemF])` at 65 t/ha once route A has crossed its own range. The reverse order,
+which does not pass through the hybrid, splits the total at 60 t/ha as
+`r fmt(jt[AGB == 60, stemR])` (stem) and `r fmt(jt[AGB == 60, merchR])` (merch). None of these single
+values is typical; Figure 6 is the honest picture. The jumps are properties of the inverses (of
+forward curves with a dip), not of the stands.
 
 ## Over all keys
 
@@ -478,73 +522,88 @@ for the key's genus. Where the key's own jurisdiction has none, CBMutils looks i
 jurisdiction, and that substitute sometimes lacks the ecozone or the genus. Those keys stop with an
 error naming the key. Route B does not use Tables 4–5 and converts every key. The members on the
 2007 tables meet the same lookup, on the 2007 Table 5, which is keyed on predominant-genus classes
-and has gaps of its own. Of the `r sum(!cov$perKey$ok)` failures in Table 6,
-`r sum(grepl("No Boudewyn Table 5 parameters", cov$perKey[ok == FALSE, error]))` are this Table 5
-lookup. In comparison mode, a member after the first that cannot convert a key
+and has gaps of its own. `r nT5 <- sum(grepl("No Boudewyn Table 5 parameters", cov$perKey[ok == FALSE, error])); nF <- sum(!cov$perKey$ok); if (nT5 == nF) sprintf("All %s failures in Table 6 are this Table 5 lookup.", big(nF)) else sprintf("Of the %s failures in Table 6, %s are this Table 5 lookup.", big(nF), big(nT5))` In comparison mode, a member after the first that cannot convert a key
 gives `NA` rows for that key, with a warning of class `mvMethodFailure` and the list in
 `attr(result, "failures")`. Each key below was tried on its own at AGB 100 t/ha, age 100 (or at
-100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`.
+100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`,
+and the loader does not yet translate between them: a Yukon key given as `YT` cannot reach the
+2007 members. This is a known gap, to be fixed in the table loader.
 
 ```{r coverage}
 ov <- cov$overall
-kbl(ov[, .(method, direction, `table set` = set, keys, converted, failed,
+kbl(ov[, .(method, direction, `table set` = set, keys = big(keys), converted = big(converted),
+           failed = big(failed),
            `failed (%)` = fmt(100 * failed / keys, 1))],
     caption = "Table 6. Keys each member converts, out of the keys of its own table set's Table 3.")
 ```
 
 ```{r coverage-juris}
-bj <- copy(cov$byJuris)
+pk <- cov$perKey[method %in% cov$byJuris$method]
+bj <- pk[, .(failed = sum(!ok), keys = .N), by = .(method, juris_id)]
 bj[, cell := sprintf("%d of %d", failed, keys)]
-bjw <- dcast(bj, juris_id ~ method, value.var = "cell", fill = "0")
-bjw <- bjw[order(-as.integer(sub(" of.*", "", bjw[[2]])))]
-kbl(bjw, caption = "Table 7. Failing keys by jurisdiction, per member (failed of that jurisdiction's keys in the member's table set). Members that convert every key are not shown.")
+bjw <- dcast(bj, juris_id ~ method, value.var = "cell", fill = "–")
+bjw[, .ord := -max(as.integer(sub(" of.*", "", sub("–", "0", unlist(.SD))))), by = juris_id,
+    .SDcols = setdiff(names(bjw), "juris_id")]
+bjw <- bjw[order(.ord)][, .ord := NULL]
+kbl(bjw, caption = "Table 7. Failing keys by jurisdiction, per member: failed of that jurisdiction's keys in the member's table set; \"–\" where the table set has no keys for that code. Members that convert every key are not shown.")
 ```
 
 ### BC: where the two routes part, and why
 
 ```{r bcsum}
 bcok <- bc[ok == TRUE]
-bcok[, gap := abs(log(ratio))]
-top <- bcok[order(-gap)][1:20]
+top <- bcok[order(-ratio)][1:20]
+bad <- bc[ok == FALSE, paste(canfi_species, juris_id, ecozone, sep = "/")]
+ced <- bcok[canfi_species == 1000L & ecozone == 12L]
+if (nrow(ced)) {
+  cf <- standBiomass(data.table(vol = seq(0.25, 150, by = 0.25), canfi_species = 1000L,
+                                juris_id = "BC", ecozone = 12L), tables = tb)
+  pk <- which.max(cf$AGB[cf$vol <= 30])
+  dp <- pk + which.min(cf$AGB[-seq_len(pk)])
+}
 ```
 
 For each of the `r nrow(bc)` BC keys of the current Table 3, we computed the ratio route B /
-route A on a 0.5 t/ha grid from 5 to 300 t/ha (age 100), found the AGB where it is furthest from 1
-(on a log scale), and attributed it by stage there (forward order).
-`r if (any(!bc$ok)) sprintf("%d key(s) could not be compared because route A fails for them.", sum(!bc$ok)) else ""`
-The stage that causes most of the largest gap is stage 1 for `r sum(bcok$stage == "stem")` keys and
-stage 2 for `r sum(bcok$stage == "merch")`. For `r sum(bcok$lowConfidence)` keys the row with the
-largest gap is flagged low confidence (by either route, for example inside route A's ambiguous
-range). Where the largest gap sits on a jump, as at 60 t/ha for white spruce, its exact size depends
-on the grid.
+route A on a 0.5 t/ha grid from 5 to 300 t/ha (age 100), found its largest value and the AGB where
+it occurs, and attributed it by stage there (forward order; the stage named is the one with the
+largest step ratio). We did the same for the smallest value, where route B gives the least volume
+relative to route A.
+`r if (length(bad)) sprintf("%s could not be compared, because route A fails for %s.", paste(bad, collapse = ", "), if (length(bad) == 1) "it" else "them") else ""`
+At the largest ratio, the stage with the largest step is stage 1 for `r sum(bcok$stage == "stem")`
+keys and stage 2 for `r sum(bcok$stage == "merch")`; at the smallest ratio, stage 1 for
+`r sum(bcok$minStage == "stem")` and stage 2 for `r sum(bcok$minStage == "merch")`. For
+`r sum(bcok$lowConfidence)` keys the row with the largest ratio is flagged low confidence by
+route A, route B or the hybrid step of the attribution. Where the largest ratio sits on a jump, as
+at 60 t/ha for white spruce, its exact size depends on the grid.
 
-```{r bchist, fig.height = 3.2, fig.cap = "Figure 7. The ratio route B / route A furthest from 1 over AGB 5-300 t/ha, one value per BC key (log scale; below 1, route B gives less volume), coloured by the stage that causes most of it."}
+```{r bchist, fig.height = 3.2, fig.cap = "Figure 7. Largest ratio route B / route A over AGB 5-300 t/ha, one value per BC key (log scale), coloured by the stage with the largest step ratio there."}
 ggplot(bcok, aes(ratio, fill = stage)) +
   geom_histogram(bins = 40, colour = "white", linewidth = 0.2) +
   geom_vline(xintercept = 1, linetype = 2) +
   scale_x_log10() +
   scale_fill_manual(values = c(stem = "#2f5d9e", merch = "#d08c2b")) +
-  labs(x = "ratio boudewynSplit / boudewynInverse furthest from 1 (log scale)", y = "keys",
-       fill = "stage")
+  labs(x = "largest ratio boudewynSplit / boudewynInverse (log scale)", y = "keys", fill = "stage")
 ```
 
 ```{r bctop}
 kbl(top[, .(key = paste(canfi_species, juris_id, ecozone, sep = "/"), `AGB (t/ha)` = fmt(AGB, 1),
-            `inverse vol` = fmt(volInverse, 1), `split vol` = fmt(volSplit, 1),
-            ratio = fmt(ratio), stage, `stem ratio` = fmt(stemRatio), `merch ratio` = fmt(merchRatio),
-            `low confidence` = lowConfidence,
+            `route A vol` = fmt(volInverse, 1), `route B vol` = fmt(volSplit, 1),
+            `largest ratio` = fmt(ratio), stage, `stem step` = fmt(stemRatio),
+            `merch step` = fmt(merchRatio), `low confidence` = lowConfidence,
+            `smallest ratio` = fmt(minRatio), `at AGB` = fmt(minAGB, 1),
             `last AGB off by > 6 %` = fmt(lastOver6pct, 1))],
-    caption = "Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest gap between route B and route A.")
+    caption = "Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest ratio route B / route A, with the smallest ratio of each key and the AGB where it occurs.")
 ```
+
+`r if (nrow(ced)) sprintf("The largest ratios, for western redcedar (1000/BC/12 and the keys with the same parameters), are the white spruce jump on a larger scale: route A's forward curve reaches %s t/ha at only %s m³/ha, climbs to %s t/ha at %s m³/ha, and falls back to %s t/ha at %s m³/ha. Just below that dip the inverse is unique and returns the very small volume, while route B gives %s m³/ha, a ratio of %s.", fmt(ced$AGB, 1), fmt(ced$volInverse, 1), fmt(cf$AGB[pk], 1), fmt(cf$vol[pk], 1), fmt(cf$AGB[dp], 1), fmt(cf$vol[dp], 1), fmt(ced$volSplit, 1), fmt(ced$ratio, 1)) else ""`
 
 The last column is the largest AGB at which the two routes still differ by more than 6 %. For the
 four TSA 40 species that AGB is at most
-`r fmt(max(bcok[ecozone == 9L & canfi_species %in% sp4$canfi_species, lastOver6pct]), 1)` t/ha;
-over all BC keys that AGB has median
-`r fmt(median(bcok$lastOver6pct, na.rm = TRUE), 1)` t/ha but reaches
-`r fmt(max(bcok$lastOver6pct, na.rm = TRUE), 1)` t/ha, so the agreement in large stands is not
-universal. Several keys have identical parameters in the NFI tables, so they appear in groups with
-the same values.
+`r fmt(max(bcok[ecozone == 9L & canfi_species %in% sp4$canfi_species, lastOver6pct]), 1)` t/ha.
+Over all BC keys its median is `r fmt(median(bcok$lastOver6pct, na.rm = TRUE), 1)` t/ha, and for
+`r sum(bcok$lastOver6pct >= 300, na.rm = TRUE)` keys the routes still differ by more than 6 % at the
+end of the grid (300 t/ha), so the agreement in large stands is not universal. Several keys have
+identical parameters in the NFI tables, so they appear in groups with the same values.
 
 # 5. Effect on a harvest plan
 

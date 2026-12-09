@@ -26,13 +26,16 @@ Computed with these parameter tables (`merchVolumeTables()`; full SHA-256 in `tb
 **The forward chain.** Boudewyn et al. (2007) fitted, for each species, province or territory and
 ecozone (a *key* in this package), a chain of stand-level models from 133,786 provincial plots:
 
-1. equation 1 gives the stemwood of merchantable-sized trees, $b_m = a V^b$, from gross merchantable
-   volume $V$ (m³/ha; Table 3 of the NFI tables);
-2. equation 2 multiplies $b_m$ by a *non-merchantable factor*, $k + a\,b_m^{\,b}$, to add the
-   stemwood of trees too small to be merchantable, and equation 3 does the same for saplings
-   (Tables 4 and 5). Both factors have an upper limit, the *cap*: the authors set it at the largest
-   factor expected from their data, so that the power curve cannot inflate biomass without bound
-   where $b_m$ is small;
+1. equation 1 gives the stemwood of merchantable-sized trees, $b_m = a V^b$, from merchantable
+   volume $V$ (m³/ha; Table 3 of the NFI tables). The report describes $V$ as gross merchantable
+   volume, except for the published BC fits, which used net volume; whether the current, refitted
+   tables keep that basis is not documented. Every member works on the basis of the fitted model;
+2. equation 2 multiplies $b_m$ by a *non-merchantable factor*, $k + a\,b_m^{\,b}$, which gives the
+   stemwood of merchantable and non-merchantable trees together (Table 4); equation 3 multiplies
+   that amount by a *sapling factor* to add saplings (Table 5). Each factor has an upper limit, the
+   *cap*, set by the authors at the largest factor expected from their data, so that the power
+   curve cannot inflate biomass without bound where $b_m$ is small; CBMutils also keeps each factor
+   at least 1. When both caps bind, total stemwood is $b_m$ times the product of the two caps;
 3. equations 4–7 split total AGB into stemwood, bark, branches and foliage with shares that depend
    on volume (Tables 6 and 7). Outside a volume range (`vol_min` to `vol_max`) the shares are held
    at their values at the range's ends.
@@ -45,9 +48,8 @@ A Joint Research Centre note inverts equation 1 alone, to get volume from mercha
 EU's version of the Canadian carbon model (Pilli & Blujdea 2017). The Centre's 2026 methods report
 names the mismatch this causes: the harvest tool converts biomass back to volume with constant bark
 and density factors, while the forward models are non-linear and change with stand development,
-and it advises looking at mature stands to limit the error (Blujdea et al. 2026). Nor is there a
-Canadian replacement to turn to: no alternatives exist to the allometric models CBM-CFS3 uses
-(Metsaranta et al. 2017).
+and it advises looking at mature stands to limit the error (Blujdea et al. 2026). In Canada,
+Metsaranta et al. (2017) observed that CBM-CFS3 had no alternative allometric models to switch to.
 
 **A calibration problem.** Estimating $x$ from a model fitted to predict $y$ from $x$ is known in
 statistics as *calibration*. The *classical* estimator solves the fitted model for $x$; the *inverse*
@@ -73,9 +75,10 @@ no merchantable volume, whatever its biomass.
 
 **Known weak points of the forward models.**
 
-* The 2007 authors report a small positive bias in the non-merchantable and sapling factors, mostly
-  in stands with small or few trees, and also that the true factors are probably larger than
-  predicted, because some plots did not record the smallest trees. The caveat cuts both ways.
+* Boudewyn et al. (2007) warn in two directions. Against their calibration plots, the predicted
+  non-merchantable and sapling factors run slightly high, above all where trees are few or small.
+  Yet those plots may themselves undercount small trees, since some skipped the smallest stems, so
+  the real factors could be higher than predicted.
 * An evaluation of CBM-CFS3 against NFI ground plots found the non-merchantable component biased
   for 11 of 16 leading species, always too high (Shaw et al. 2014).
 * The models have no age or density term. In aspen-dominated stands of the Prairie provinces, this
@@ -85,8 +88,8 @@ no merchantable volume, whatever its biomass.
   species row separately.
 
 **Parameter versions.** The NFI serves two sets: the current tables and an "old version (as
-published)" (files `*_v2.csv`). The NFI says only that the parameters were updated from those of the
-report. Figure 1 shows how far apart the two sets are for equation 1 alone, at 100 m³/ha, over the
+published)" (files `*_v2.csv`). The NFI says only, on its biomass help page, that the parameters were
+updated from those of the report. Figure 1 shows how far apart the two sets are for equation 1 alone, at 100 m³/ha, over the
 keys they share.
 
 
@@ -102,19 +105,23 @@ are 0.81 and 1.04, and the range is 0.32 to
 
 
 
-Tables 6_tb and 7_tb, keyed on AGB, appeared on the NFI page between 2022 and 2024 (Internet
-Archive captures) with no published method. Their `count` column equals that of the current
+Tables 6_tb and 7_tb, keyed on AGB, are not in the 2007 report and have no published method.
+According to the Internet Archive record we were pointed to (we could not open it from here), they
+were absent from a capture of January 2022 and present in one of March 2024. Their `count` column equals that of the current
 Table 6 for 1523 of the 1525 keys the two share, which suggests a refit
 on the same plots as the *current* set. So the package uses them only with the current set: there
 is no 2007 version of route B. `tableMerch`, the merchantable-share curve that route B uses, was
 fitted by the LandRCBM team to simulated output of equations 2–3 (CBMutils pull request #66).
 
-**Errors do not average out.** One stand-level model applied to every cohort is wrong in the same
-direction for all of them, so its error survives aggregation to a landscape (Roxburgh & Paul 2025).
-In a study of how errors build up in biomass estimates, the choice of model was the largest single
-source of error (Picard et al. 2015). A per-cohort error band would understate this. The package
-therefore reports the spread between members, and names its default, `boudewynSplit`, as a choice
-for consistency with LandRCBM, not as the most accurate member.
+**What the spread between members means.** When one fitted model is applied to every cohort, its
+bias and parameter error are shared by all of them, so they do not shrink when cohorts are summed
+over a landscape (Roxburgh & Paul 2025). In one study of how errors build up in biomass estimates,
+the choice of model was the largest source of error (Picard et al. 2015). The spread between the
+members shown here measures the sensitivity of results to the choice of method. It is not the full
+error: biases that all members share (equation 1 and its Table 3 are common to every member) are
+absent from it, so it is a lower bound on the uncertainty from model choice. The package names its
+default, `boudewynSplit`, as a choice for consistency with LandRCBM, not as the most accurate
+member.
 
 # 2. Onset and the three stages
 
@@ -130,9 +137,9 @@ volume. An onset rule first decides which cohorts have any merchantable volume.
 * **Stage 1, stemwood share of AGB.** Route A uses Tables 6–7, keyed on volume and held constant
   below `vol_min`. Route B uses Tables 6_tb–7_tb, the same kind of model keyed on AGB, held
   constant below `biom_min`.
-* **Stage 2, merchantable share of total stemwood.** Route A inverts equations 2–3. Under the cap,
-  the share is constant; above it, it rises along the power curve. Route B uses `tableMerch`, a
-  smooth curve $\max(k - e^{-a(s - b)}, \text{floor})$ in total stemwood $s$, fitted to output of
+* **Stage 2, merchantable share of total stemwood.** Route A inverts equations 2–3. While the caps
+  bind, the share is constant; beyond, it rises along the power curves. Route B uses `tableMerch`, a
+  fitted smooth curve with a floor, $\max(k - e^{-a(s - b)}, \text{floor})$ in total stemwood $s$, fitted to output of
   equations 2–3. Its floor plays the part of the cap.
 * **Stage 3, volume from merchantable stemwood.** Both routes invert equation 1:
   $V = (b_m / a)^{1/b}$. Any error here is shared by every member.
@@ -146,16 +153,18 @@ equations 2–3, a share for `tableMerch`).
 
 Table: Table 1. Data basis of each stage, BC ecozone 9 (current NFI tables; equation 3 is keyed on genus).
 
-|species         | eq. 1 n|eq. 1 rmse | eq. 2 n|eq. 2 rmse |eq. 2 cap | eq. 3 n|eq. 3 cap | T6 n|vol_min | T6_tb n|biom_min |tableMerch rmse |tableMerch floor |
-|:---------------|-------:|:----------|-------:|:----------|:---------|-------:|:---------|----:|:-------|-------:|:--------|:---------------|:----------------|
-|black spruce    |      16|2.23       |       9|0.229      |9.67      |      18|1.023     |   16|3.09    |      16|2.58     |0.011           |0.103            |
-|white spruce    |     533|5.48       |      25|0.227      |4.93      |      18|1.023     |  533|2.32    |     533|8.63     |0.020           |0.203            |
-|lodgepole pine  |     409|5.35       |      21|0.094      |4.28      |      13|1.026     |  409|1.55    |     409|0.04     |0.010           |0.234            |
-|trembling aspen |     536|5.07       |      27|0.070      |5.66      |      26|1.023     |  536|0.10    |     536|5.60     |0.008           |0.177            |
+|species         | eq. 1 n|eq. 1 rmse | eq. 2 n|eq. 2 rmse |eq. 2 cap | eq. 3 n|eq. 3 rmse |eq. 3 cap | T6 n|vol_min | T6_tb n|biom_min |tableMerch rmse |tableMerch floor |
+|:---------------|-------:|:----------|-------:|:----------|:---------|-------:|:----------|:---------|----:|:-------|-------:|:--------|:---------------|:----------------|
+|black spruce    |      16|2.23       |       9|0.229      |9.67      |      18|0.0057     |1.023     |   16|3.09    |      16|2.58     |0.011           |0.103            |
+|white spruce    |     533|5.48       |      25|0.227      |4.93      |      18|0.0057     |1.023     |  533|2.32    |     533|8.63     |0.020           |0.203            |
+|lodgepole pine  |     409|5.35       |      21|0.094      |4.28      |      13|0.0049     |1.026     |  409|1.55    |     409|0.04     |0.010           |0.234            |
+|trembling aspen |     536|5.07       |      27|0.070      |5.66      |      26|0.0019     |1.023     |  536|0.10    |     536|5.60     |0.008           |0.177            |
 
-The striking column is equation 2: a handful of `n` per species (against hundreds for equation 1
-and the share models), and caps of 4 to 10. Under the cap, total stemwood is up to that many times
-merchantable stemwood, and the cap decides the share in every young stand.
+The striking column is equation 2: a few dozen `n` at most per species (against hundreds for
+equation 1 and the share models for three of the four species; black spruce has only
+16 throughout), and caps of 4 to 10. While the caps bind, total
+stemwood is that many times merchantable stemwood (times the sapling cap, about 1.02), and the caps
+decide the share in every young stand.
 
 # 3. The members
 
@@ -185,8 +194,9 @@ Table: Table 2. Registered biomass-to-volume members (`merchVolumeMethods("toVol
   Appendix 7, and each species is given its class from that appendix.
 
 The reverse direction, `standBiomass()`, has `boudewynForward` and `boudewynForward2007`: the
-forward chain on each table set. Where route A's inverse is unique, going forward and back returns
-the starting volume exactly. Where it is not, it need not:
+forward chain on each table set. Where route A's inverse is unique and the onset rule is met, going
+forward and back with the same tables returns the starting volume within the solver's numerical
+tolerance. Where it is not unique, it need not:
 
 
 ``` r
@@ -209,7 +219,7 @@ cbind(v[, .(vol)], AGB = round(b$AGB, 2), volBack = round(back$vol, 4),
 
 60.26 t/ha of white spruce is in the range where several volumes give the same AGB
 (see "A jump at 60 t/ha" below), so the inverse returns a blend, flagged low confidence, not the
-20 m³/ha we started from. The 2 m³/ha row returns exactly but is flagged too, for another
+20 m³/ha we started from. The 2 m³/ha row returns its volume but is flagged too, for another
 reason: it is below `vol_min`, where the stemwood share of Tables 6–7 is held constant.
 
 # 4. Disagreement
@@ -225,11 +235,21 @@ reason: it is below `vol_min`, where the stemwood share of Tables 6–7 is held 
 
 
 
-The members agree closely once stands are large: above 100 t/ha, route B and route A differ by at
-most 6.1 % for these four species. They part in young stands and in
-the *take-off*, the range where merchantable volume starts to rise quickly. There, route B gives up
-to 2.13 times route A's volume (white spruce at
-60 t/ha). Every member converts all four keys.
+The three members on the current tables agree closely once stands are large: above 100 t/ha, route
+B and route A differ by at most 6.1 % for these four species, and
+the hybrid and route A stay within 5.7 % of route B. They part in young stands
+and in the *take-off*, the range where merchantable volume starts to rise quickly. In young stands
+route B gives less: at 10 t/ha its volume is 0.68× route A's for black spruce, 0.61× route A's for white spruce, 0.82× route A's for lodgepole pine, 0.99× route A's for trembling aspen.
+In the take-off it gives more: up to 2.13 times route A's volume
+(white spruce at 60 t/ha; on Figure 3,
+which plots each member over route B, route A sits at 0.47 there).
+Ratios in the text are route B / route A unless stated, as in Figures 6 and 7.
+
+The 2007 printed tables move volume more than the choice between routes A and B does.
+Above 100 t/ha, `boudewynInverse2007` gives 0.58 to 1.05 times route A's
+volume for these species (black spruce 0.69–0.87; white spruce 0.58–1.00; lodgepole pine 0.81–1.05; trembling aspen 0.61–0.79);
+between 5 and 100 t/ha the ratio ranges from 0.27 to 2.58. Both members
+solve the same chain; only the parameter version differs. Every member converts all four keys.
 
 ## Stage 1: the stemwood share
 
@@ -244,7 +264,8 @@ from Tables 6_tb–7_tb at each AGB.
 <p class="caption">Figure 4. Stage 1: total stemwood as a share of AGB. Route A is drawn along the forward chain; where it folds back on itself, several volumes give the same AGB.</p>
 </div>
 
-The two stage 1 models are fitted to the same plots but keyed on different quantities, and they
+The two stage 1 models were probably fitted to the same plots (the plot counts match) but are keyed
+on different quantities, and they
 differ most in small stands, where route A holds its share at the value for `vol_min` and route B
 at the value for `biom_min`. This is where all of the young-stand gap comes from.
 
@@ -319,30 +340,38 @@ shares change quickly with AGB.
 
 For white spruce in BC ecozone 9 (key 105/BC/9), route A's forward curve has a dip: AGB first rises
 with volume, falls back slightly as the equation 2 cap stops binding, then rises again. Over that
-range several volumes give the same AGB, and `boudewynInverse` blends between them.
+range several volumes give the same AGB, and `boudewynInverse` blends between them. The hybrid has
+a dip of its own: its stage 2 (equations 2–3 solved for merchantable stemwood) has a range of total
+stemwood where several merchantable stemwood values fit, and it blends there too. The forward
+attribution passes through the hybrid (its first step swaps route A's stage 1 for route B's), so it
+crosses both ranges.
 
 
-Table: Table 5. White spruce, BC ecozone 9, age 100: volumes and stage ratios around the jump.
+Table: Table 5. White spruce, BC ecozone 9, age 100: volumes, low-confidence flags (route A, hybrid, and attributeStages(), which combines every step) and stage ratios around the jump.
 
-|AGB (t/ha) |inverse vol |split vol |low confidence |stem (fwd) |merch (fwd) |stem (rev) |merch (rev) |
-|:----------|:-----------|:---------|:--------------|:----------|:-----------|:----------|:-----------|
-|59.75      |12.6        |26.5      |FALSE          |1.29       |1.63        |1.14       |1.85        |
-|60.00      |12.7        |27.0      |FALSE          |1.66       |1.28        |1.14       |1.87        |
-|60.25      |12.7        |27.4      |TRUE           |1.75       |1.23        |1.14       |1.89        |
-|61.00      |18.3        |28.7      |TRUE           |1.38       |1.14        |1.09       |1.44        |
-|62.00      |29.0        |30.5      |TRUE           |0.98       |1.07        |0.99       |1.06        |
-|62.50      |32.5        |31.4      |FALSE          |0.92       |1.05        |0.95       |1.02        |
-|65.00      |39.3        |35.9      |FALSE          |0.93       |0.99        |0.94       |0.97        |
+|AGB (t/ha) |route A vol |hybrid vol |route B vol |low conf. A |low conf. hybrid |low conf. attribution |stem (fwd) |merch (fwd) |stem (rev) |merch (rev) |
+|:----------|:-----------|:----------|:-----------|:-----------|:----------------|:---------------------|:----------|:-----------|:----------|:-----------|
+|59.75      |12.6        |16.2       |26.5        |FALSE       |TRUE             |TRUE                  |1.29       |1.63        |1.14       |1.85        |
+|60.00      |12.7        |21.0       |27.0        |FALSE       |FALSE            |FALSE                 |1.66       |1.28        |1.14       |1.87        |
+|60.25      |12.7        |22.2       |27.4        |TRUE        |FALSE            |TRUE                  |1.75       |1.23        |1.14       |1.89        |
+|61.00      |18.3        |25.2       |28.7        |TRUE        |FALSE            |TRUE                  |1.38       |1.14        |1.09       |1.44        |
+|62.00      |29.0        |28.5       |30.5        |TRUE        |FALSE            |TRUE                  |0.98       |1.07        |0.99       |1.06        |
+|62.50      |32.5        |29.9       |31.4        |FALSE       |FALSE            |FALSE                 |0.92       |1.05        |0.95       |1.02        |
+|65.00      |39.3        |36.4       |35.9        |FALSE       |FALSE            |FALSE                 |0.93       |0.99        |0.94       |0.97        |
 
-On a 0.01 t/ha grid, the inverse is ambiguous from 60.25 to 62.21 t/ha. Just
-below that range, at 60 t/ha, route A still takes its smallest solution, so the ratio route B /
-route A is near its peak, and the forward attribution puts a stem ratio of
-1.66 on stage 1; a quarter of a tonne lower it is
-1.29, and at 65 t/ha it is 0.93. The reverse
-order splits the same total as 1.14 (stem) and
-1.87 (merch). None of these single values is typical; Figure 6 is the
-honest picture. The jump is a property of route A (the inverse of a forward curve with a dip), not
-of the stands.
+On a 0.01 t/ha grid, the solver flags the hybrid's stage 2 as ambiguous from 59.57 to
+59.93 t/ha, and route A as ambiguous from 60.25 to 62.21 t/ha (route
+A flags a point where its candidate volumes are more than 0.5 m³/ha apart). Between 59.75 and
+60 t/ha route A's own volume barely moves (12.60 to
+12.67 m³/ha); the hybrid jumps from
+16.2 to 21.0 m³/ha as it
+leaves its own blend. So the forward stem ratio, which is hybrid / route A, goes from
+1.29 to 1.66, and then falls to
+0.93 at 65 t/ha once route A has crossed its own range. The reverse order,
+which does not pass through the hybrid, splits the total at 60 t/ha as
+1.14 (stem) and 1.87 (merch). None of these single
+values is typical; Figure 6 is the honest picture. The jumps are properties of the inverses (of
+forward curves with a dip), not of the stands.
 
 ## Over all keys
 
@@ -353,27 +382,27 @@ for the key's genus. Where the key's own jurisdiction has none, CBMutils looks i
 jurisdiction, and that substitute sometimes lacks the ecozone or the genus. Those keys stop with an
 error naming the key. Route B does not use Tables 4–5 and converts every key. The members on the
 2007 tables meet the same lookup, on the 2007 Table 5, which is keyed on predominant-genus classes
-and has gaps of its own. Of the 1900 failures in Table 6,
-1900 are this Table 5
-lookup. In comparison mode, a member after the first that cannot convert a key
+and has gaps of its own. All 1,900 failures in Table 6 are this Table 5 lookup. In comparison mode, a member after the first that cannot convert a key
 gives `NA` rows for that key, with a warning of class `mvMethodFailure` and the list in
 `attr(result, "failures")`. Each key below was tried on its own at AGB 100 t/ha, age 100 (or at
-100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`.
+100 m³/ha for the forward members). The 2007 tables code Yukon as `YK`, the current ones as `YT`,
+and the loader does not yet translate between them: a Yukon key given as `YT` cannot reach the
+2007 members. This is a known gap, to be fixed in the table loader.
 
 
 Table: Table 6. Keys each member converts, out of the keys of its own table set's Table 3.
 
-|method              |direction |table set   | keys| converted| failed|failed (%) |
-|:-------------------|:---------|:-----------|----:|---------:|------:|:----------|
-|boudewynSplit       |toVolume  |nfi_current | 1525|      1525|      0|0.0        |
-|boudewynHybrid      |toVolume  |nfi_current | 1525|      1093|    432|28.3       |
-|boudewynInverse     |toVolume  |nfi_current | 1525|      1093|    432|28.3       |
-|boudewynInverse2007 |toVolume  |nfi_2007    |  893|       591|    302|33.8       |
-|boudewynForward     |toBiomass |nfi_current | 1525|      1093|    432|28.3       |
-|boudewynForward2007 |toBiomass |nfi_2007    |  893|       591|    302|33.8       |
+|method              |direction |table set   |keys  |converted |failed |failed (%) |
+|:-------------------|:---------|:-----------|:-----|:---------|:------|:----------|
+|boudewynSplit       |toVolume  |nfi_current |1,525 |1,525     |0      |0.0        |
+|boudewynHybrid      |toVolume  |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynInverse     |toVolume  |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynInverse2007 |toVolume  |nfi_2007    |893   |591       |302    |33.8       |
+|boudewynForward     |toBiomass |nfi_current |1,525 |1,093     |432    |28.3       |
+|boudewynForward2007 |toBiomass |nfi_2007    |893   |591       |302    |33.8       |
 
 
-Table: Table 7. Failing keys by jurisdiction, per member (failed of that jurisdiction's keys in the member's table set). Members that convert every key are not shown.
+Table: Table 7. Failing keys by jurisdiction, per member: failed of that jurisdiction's keys in the member's table set; "–" where the table set has no keys for that code. Members that convert every key are not shown.
 
 |juris_id |boudewynForward |boudewynForward2007 |boudewynHybrid |boudewynInverse |boudewynInverse2007 |
 |:--------|:---------------|:-------------------|:--------------|:---------------|:-------------------|
@@ -381,70 +410,74 @@ Table: Table 7. Failing keys by jurisdiction, per member (failed of that jurisdi
 |ON       |98 of 157       |31 of 44            |98 of 157      |98 of 157       |31 of 44            |
 |MB       |47 of 121       |31 of 78            |47 of 121      |47 of 121       |31 of 78            |
 |NU       |40 of 62        |47 of 60            |40 of 62       |40 of 62        |47 of 60            |
-|YT       |13 of 77        |0                   |13 of 77       |13 of 77        |0                   |
-|NL       |9 of 58         |0                   |9 of 58        |9 of 58         |0                   |
-|SK       |8 of 78         |7 of 44             |8 of 78        |8 of 78         |7 of 44             |
 |NT       |6 of 107        |27 of 77            |6 of 107       |6 of 107        |27 of 77            |
-|AB       |3 of 159        |0                   |3 of 159       |3 of 159        |0                   |
-|BC       |1 of 258        |1 of 145            |1 of 258       |1 of 258        |1 of 145            |
-|NB       |1 of 50         |0                   |1 of 50        |1 of 50         |0                   |
+|YK       |–               |27 of 35            |–              |–               |27 of 35            |
+|YT       |13 of 77        |–                   |13 of 77       |13 of 77        |–                   |
+|NL       |9 of 58         |0 of 29             |9 of 58        |9 of 58         |0 of 29             |
+|SK       |8 of 78         |7 of 44             |8 of 78        |8 of 78         |7 of 44             |
 |NS       |1 of 52         |4 of 36             |1 of 52        |1 of 52         |4 of 36             |
-|PE       |1 of 45         |0                   |1 of 45        |1 of 45         |0                   |
-|YK       |0               |27 of 35            |0              |0               |27 of 35            |
+|AB       |3 of 159        |0 of 104            |3 of 159       |3 of 159        |0 of 104            |
+|BC       |1 of 258        |1 of 145            |1 of 258       |1 of 258        |1 of 145            |
+|NB       |1 of 50         |0 of 26             |1 of 50        |1 of 50         |0 of 26             |
+|PE       |1 of 45         |0 of 24             |1 of 45        |1 of 45         |0 of 24             |
 
 ### BC: where the two routes part, and why
 
 
 
 For each of the 258 BC keys of the current Table 3, we computed the ratio route B /
-route A on a 0.5 t/ha grid from 5 to 300 t/ha (age 100), found the AGB where it is furthest from 1
-(on a log scale), and attributed it by stage there (forward order).
-1 key(s) could not be compared because route A fails for them.
-The stage that causes most of the largest gap is stage 1 for 163 keys and
-stage 2 for 94. For 81 keys the row with the
-largest gap is flagged low confidence (by either route, for example inside route A's ambiguous
-range). Where the largest gap sits on a jump, as at 60 t/ha for white spruce, its exact size depends
-on the grid.
+route A on a 0.5 t/ha grid from 5 to 300 t/ha (age 100), found its largest value and the AGB where
+it occurs, and attributed it by stage there (forward order; the stage named is the one with the
+largest step ratio). We did the same for the smallest value, where route B gives the least volume
+relative to route A.
+1150/BC/14 could not be compared, because route A fails for it.
+At the largest ratio, the stage with the largest step is stage 1 for 147
+keys and stage 2 for 110; at the smallest ratio, stage 1 for
+188 and stage 2 for 69. For
+78 keys the row with the largest ratio is flagged low confidence by
+route A, route B or the hybrid step of the attribution. Where the largest ratio sits on a jump, as
+at 60 t/ha for white spruce, its exact size depends on the grid.
 
 <div class="figure" style="text-align: center">
-<img src="figures/bf-bchist-1.png" alt="Figure 7. The ratio route B / route A furthest from 1 over AGB 5-300 t/ha, one value per BC key (log scale; below 1, route B gives less volume), coloured by the stage that causes most of it."  />
-<p class="caption">Figure 7. The ratio route B / route A furthest from 1 over AGB 5-300 t/ha, one value per BC key (log scale; below 1, route B gives less volume), coloured by the stage that causes most of it.</p>
+<img src="figures/bf-bchist-1.png" alt="Figure 7. Largest ratio route B / route A over AGB 5-300 t/ha, one value per BC key (log scale), coloured by the stage with the largest step ratio there."  />
+<p class="caption">Figure 7. Largest ratio route B / route A over AGB 5-300 t/ha, one value per BC key (log scale), coloured by the stage with the largest step ratio there.</p>
 </div>
 
 
-Table: Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest gap between route B and route A.
+Table: Table 8. The 20 BC keys (canfi_species/juris_id/ecozone) with the largest ratio route B / route A, with the smallest ratio of each key and the AGB where it occurs.
 
-|key        |AGB (t/ha) |inverse vol |split vol |ratio |stage |stem ratio |merch ratio |low confidence |last AGB off by > 6 % |
-|:----------|:----------|:-----------|:---------|:-----|:-----|:----------|:-----------|:--------------|:---------------------|
-|1000/BC/12 |80.0       |2.0         |75.2      |37.62 |stem  |33.25      |1.13        |FALSE          |172.5                 |
-|1001/BC/12 |80.0       |2.0         |75.2      |37.62 |stem  |33.25      |1.13        |FALSE          |172.5                 |
-|1000/BC/13 |80.0       |2.0         |75.2      |37.62 |stem  |33.25      |1.13        |FALSE          |172.5                 |
-|1001/BC/13 |80.0       |2.0         |75.2      |37.62 |stem  |33.25      |1.13        |FALSE          |172.5                 |
-|1000/BC/14 |70.0       |2.1         |55.5      |26.85 |stem  |27.04      |0.99        |FALSE          |155.5                 |
-|1001/BC/14 |70.0       |2.1         |55.5      |26.85 |stem  |27.04      |0.99        |FALSE          |155.5                 |
-|1300/BC/9  |104.0      |12.0        |66.8      |5.56  |merch |1.03       |5.38        |FALSE          |159.5                 |
-|1303/BC/9  |104.0      |12.0        |66.8      |5.56  |merch |1.03       |5.38        |FALSE          |159.5                 |
-|1305/BC/9  |104.0      |12.0        |66.8      |5.56  |merch |1.03       |5.38        |FALSE          |159.5                 |
-|1308/BC/9  |104.0      |12.0        |66.8      |5.56  |merch |1.03       |5.38        |FALSE          |159.5                 |
-|1314/BC/9  |104.0      |12.0        |66.8      |5.56  |merch |1.03       |5.38        |FALSE          |159.5                 |
-|206/BC/12  |108.5      |12.2        |66.9      |5.50  |stem  |5.49       |1.00        |FALSE          |183.5                 |
-|213/BC/12  |108.5      |12.2        |66.9      |5.50  |stem  |5.49       |1.00        |FALSE          |183.5                 |
-|100/BC/12  |102.0      |11.4        |54.6      |4.81  |stem  |5.27       |0.91        |FALSE          |112.0                 |
-|1200/BC/13 |43.5       |5.6         |26.2      |4.70  |merch |1.99       |2.36        |TRUE           |55.0                  |
-|1203/BC/13 |43.5       |5.6         |26.2      |4.70  |merch |1.99       |2.36        |TRUE           |55.0                  |
-|1204/BC/13 |43.5       |5.6         |26.2      |4.70  |merch |1.99       |2.36        |TRUE           |55.0                  |
-|105/BC/12  |101.5      |12.2        |55.6      |4.57  |stem  |4.98       |0.92        |FALSE          |111.5                 |
-|111/BC/12  |101.5      |12.2        |55.6      |4.57  |stem  |4.98       |0.92        |FALSE          |111.5                 |
-|1100/BC/12 |101.5      |12.2        |55.6      |4.57  |stem  |4.98       |0.92        |FALSE          |111.5                 |
+|key        |AGB (t/ha) |route A vol |route B vol |largest ratio |stage |stem step |merch step |low confidence |smallest ratio |at AGB |last AGB off by > 6 % |
+|:----------|:----------|:-----------|:-----------|:-------------|:-----|:---------|:----------|:--------------|:--------------|:------|:---------------------|
+|1000/BC/12 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1001/BC/12 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1000/BC/13 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1001/BC/13 |80.0       |2.0         |75.2        |37.62         |stem  |33.25     |1.13       |FALSE          |1.00           |300.0  |172.5                 |
+|1000/BC/14 |70.0       |2.1         |55.5        |26.85         |stem  |27.04     |0.99       |FALSE          |0.99           |300.0  |155.5                 |
+|1001/BC/14 |70.0       |2.1         |55.5        |26.85         |stem  |27.04     |0.99       |FALSE          |0.99           |300.0  |155.5                 |
+|1300/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1303/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1305/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1308/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|1314/BC/9  |104.0      |12.0        |66.8        |5.56          |merch |1.03      |5.38       |FALSE          |0.76           |123.0  |159.5                 |
+|206/BC/12  |108.5      |12.2        |66.9        |5.50          |stem  |5.49      |1.00       |FALSE          |1.00           |300.0  |183.5                 |
+|213/BC/12  |108.5      |12.2        |66.9        |5.50          |stem  |5.49      |1.00       |FALSE          |1.00           |300.0  |183.5                 |
+|100/BC/12  |102.0      |11.4        |54.6        |4.81          |stem  |5.27      |0.91       |FALSE          |0.83           |5.0    |112.0                 |
+|1200/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|1203/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|1204/BC/13 |43.5       |5.6         |26.2        |4.70          |merch |1.99      |2.36       |TRUE           |0.88           |5.0    |55.0                  |
+|105/BC/12  |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+|111/BC/12  |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+|1100/BC/12 |101.5      |12.2        |55.6        |4.57          |stem  |4.98      |0.92       |FALSE          |0.83           |5.0    |111.5                 |
+
+The largest ratios, for western redcedar (1000/BC/12 and the keys with the same parameters), are the white spruce jump on a larger scale: route A's forward curve reaches 80.0 t/ha at only 2.0 m³/ha, climbs to 147.1 t/ha at 5.0 m³/ha, and falls back to 80.3 t/ha at 34.5 m³/ha. Just below that dip the inverse is unique and returns the very small volume, while route B gives 75.2 m³/ha, a ratio of 37.6.
 
 The last column is the largest AGB at which the two routes still differ by more than 6 %. For the
 four TSA 40 species that AGB is at most
-102.0 t/ha;
-over all BC keys that AGB has median
-85.0 t/ha but reaches
-300.0 t/ha, so the agreement in large stands is not
-universal. Several keys have identical parameters in the NFI tables, so they appear in groups with
-the same values.
+102.0 t/ha.
+Over all BC keys its median is 85.0 t/ha, and for
+5 keys the routes still differ by more than 6 % at the
+end of the grid (300 t/ha), so the agreement in large stands is not universal. Several keys have
+identical parameters in the NFI tables, so they appear in groups with the same values.
 
 # 5. Effect on a harvest plan
 
