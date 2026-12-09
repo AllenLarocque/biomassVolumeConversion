@@ -4,7 +4,8 @@
 }
 
 .onLoad <- function(libname, pkgname) {
-  # The only load-time registration: the built-in onset rule.
+  # Load-time registrations: the built-in onset rule, then the Boudewyn family (boudewyn.R).
   .registry$onset <- list(ageThreshold = .ageThreshold)
+  .registerBoudewyn()
   invisible()
 }
