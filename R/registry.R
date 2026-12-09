@@ -112,6 +112,7 @@ merchVolumeOnsets <- function() .registry$onset
 #' @export
 registerMerchVolumeMethod <- function(name, method, overwrite = FALSE) {
   method <- .normaliseMethod(method, name = name)
+  method$name <- name
   .addMember("method", name, method, overwrite)
 }
 
@@ -130,8 +131,18 @@ merchVolumeMethods <- function(direction = NULL) {
 
 # Validates a method list and fills defaults. Stage and onset names are checked
 # against the registry at registration time.
-.normaliseMethod <- function(method, name = NULL) {
-  who <- if (is.null(name)) "method" else sprintf("method '%s'", name)
+.methodFields <- c("onset", "stages", "chain", "tables", "label", "direction", "name")
+
+# `check` = FALSE (an already resolved "mvMethod" object) skips the registry lookups of onset and
+# stage names; a name that is no longer registered then errors when the method is called, naming
+# the method and the member.
+.normaliseMethod <- function(method, name = NULL, check = TRUE) {
+  who <- if (!is.null(name)) sprintf("method '%s'", name)
+  else if (is.character(method[["name"]]) && length(method[["name"]]) == 1L)
+    sprintf("method '%s'", method[["name"]])
+  else if (is.character(method[["label"]]) && length(method[["label"]]) == 1L)
+    sprintf("method '%s'", method[["label"]])
+  else "method"
   if (!is.list(method)) stop(who, " must be a list.", call. = FALSE)
   direction <- if (is.null(method$direction)) "toVolume" else method$direction
   if (!is.character(direction) || length(direction) != 1L || !direction %in% .directions)
@@ -150,7 +161,7 @@ merchVolumeMethods <- function(direction = NULL) {
   if (direction == "toVolume") {
     if (is.null(method$onset)) method$onset <- "ageThreshold"
     if (is.character(method$onset)) {
-      if (length(method$onset) != 1L || !method$onset %in% names(.registry$onset))
+      if (length(method$onset) != 1L || (check && !method$onset %in% names(.registry$onset)))
         stop(who, ": onset rule '", paste(method$onset, collapse = "', '"),
              "' is not registered.", call. = FALSE)
     } else if (!is.function(method$onset)) {
@@ -163,7 +174,7 @@ merchVolumeMethods <- function(direction = NULL) {
     for (s in .stages) {
       st <- method$stages[[s]]
       if (is.character(st)) {
-        if (length(st) != 1L || !st %in% names(.registry[[s]]))
+        if (length(st) != 1L || (check && !st %in% names(.registry[[s]])))
           stop(who, ": ", s, " stage '", paste(st, collapse = "', '"), "' is not registered.",
                call. = FALSE)
       } else if (!is.function(st)) {
@@ -173,15 +184,19 @@ merchVolumeMethods <- function(direction = NULL) {
   }
   if (is.null(method$label)) method$label <- if (is.null(name)) "custom" else name
   if (!is.null(method$tables)) method$tables <- as.character(method$tables)
+  class(method) <- "mvMethod"
   method
 }
 
 #' Resolve a method
 #'
-#' @param method A registered name, a method list, or a bare function. A bare function is a
+#' @param method A registered name, a method list, or a bare function. A plain list is read as one
+#'   method only when it has `stages` or `chain` and all its names are method fields (`onset`,
+#'   `stages`, `chain`, `tables`, `label`, `direction`, `name`); any other list is a list of methods
+#'   (comparison mode), whose element names are ignored. A bare function is a
 #'   whole-chain method labelled `attr(fun, "label")`, or `"custom"` when it has none; its direction
 #'   is `attr(fun, "direction")` when set, else `"toVolume"`.
-#' @return A method object: a list with `name`, `direction`, `onset`, `stages` or `chain`, `tables`
+#' @return A method object (class `"mvMethod"`): a list with `name`, `direction`, `onset`, `stages` or `chain`, `tables`
 #'   and `label`. `name` is the registered name, or the label for an unregistered method.
 #' @export
 merchVolumeMethod <- function(method) {
@@ -205,29 +220,22 @@ merchVolumeMethod <- function(method) {
     return(m)
   }
   if (is.list(method)) {
-    m <- .normaliseMethod(method)
+    m <- .normaliseMethod(method, check = !inherits(method, "mvMethod"))
     if (is.null(m$name)) m$name <- m$label
     return(m)
   }
   stop("`method` must be a registered name, a method list or a function.", call. = FALSE)
 }
 
-# Shape-based test: is `method` one method (bare function or method list) rather than a
-# vector or list of methods? A method list has a function `chain`, or `stages` naming only stages,
-# or the other method fields holding method-field values; a comparison list's element names do not
-# change this because its elements are names, functions or method lists.
+# Is `method` one method (bare function, "mvMethod" object, or a plain list with `stages` or
+# `chain` whose names are all method fields) rather than a vector or list of methods? Any other
+# list is a comparison list and its element names are ignored.
 .isSingleMethod <- function(method) {
-  if (is.function(method)) return(TRUE)
+  if (is.function(method) || inherits(method, "mvMethod")) return(TRUE)
   if (!is.list(method)) return(FALSE)
   nms <- names(method)
-  if (is.function(method[["chain"]])) return(TRUE)
-  if (is.list(method[["stages"]]) && all(names(method[["stages"]]) %in% .stages)) return(TRUE)
-  fieldOK <- c(
-    onset = is.character(method[["onset"]]) || is.function(method[["onset"]]),
-    direction = is.character(method[["direction"]]),
-    label = is.character(method[["label"]]),
-    tables = is.character(method[["tables"]]))
-  any(names(fieldOK) %in% nms & fieldOK[names(fieldOK)])
+  !is.null(nms) && all(nzchar(nms)) && any(c("stages", "chain") %in% nms) &&
+    all(nms %in% .methodFields)
 }
 
 # method argument -> list of resolved methods (comparison mode when length > 1)

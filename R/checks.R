@@ -4,6 +4,8 @@
   if (length(missingCols))
     stop("`x` is missing required column(s): ", paste(missingCols, collapse = ", "), ".",
          call. = FALSE)
+  if (".mvRow" %in% names(x))
+    stop("`x` must not contain a column named .mvRow, which is reserved.", call. = FALSE)
   data.table::as.data.table(x)
 }
 
@@ -31,20 +33,34 @@
                  m$name, n, paste(cols, collapse = ", ")), call. = FALSE)
 }
 
-# Row subset by position that cannot be confused by input columns named like local variables.
+# Row subset by position, native data.table subsetting (key and other attributes survive when
+# `idx` is ascending). `idx` is embedded as a constant so no input column can shadow it.
 .subsetRows <- function(x, idx) {
-  out <- lapply(x, function(col) col[idx])
-  data.table::setDT(out)
-  out[]
+  x <- data.table::as.data.table(x)
+  eval(bquote(x[.(idx)]))
 }
 
 # Hidden row-id guard: a member result that carries `.mvRow` is checked and put back in the order
-# of the rows it received (ids 1..k). Without the column, position is trusted.
+# of the rows it received (ids 1..k). Per-row `lowConfidence` attributes (on the table and on `vol`)
+# follow the same permutation. Without the column, or when already in order, the result is
+# returned as is: position is trusted.
 .alignRows <- function(res, k, m) {
   if (!is.data.frame(res) || !".mvRow" %in% names(res)) return(res)
   r <- res[[".mvRow"]]
   if (length(r) != k || anyNA(match(seq_len(k), r)) || anyDuplicated(r))
     stop(sprintf("Method '%s': the `.mvRow` column it returned does not match the rows it received.",
                  m$name), call. = FALSE)
-  .subsetRows(res, match(seq_len(k), r))
+  if (identical(as.integer(r), seq_len(k))) return(res)
+  idx <- match(seq_len(k), r)
+  tabFlag <- attr(res, "lowConfidence")
+  volFlag <- attr(res[["vol"]], "lowConfidence")
+  out <- .subsetRows(res, idx)
+  if (length(tabFlag) == k) attr(out, "lowConfidence") <- tabFlag[idx]
+  else if (!is.null(tabFlag)) attr(out, "lowConfidence") <- tabFlag
+  if (!is.null(volFlag)) {
+    v <- out[["vol"]]
+    attr(v, "lowConfidence") <- if (length(volFlag) == k) volFlag[idx] else volFlag
+    data.table::set(out, j = "vol", value = v)
+  }
+  out
 }

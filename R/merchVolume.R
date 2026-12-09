@@ -14,12 +14,14 @@
 #' are given once per call, not once per method.
 #'
 #' @section Row alignment:
+#' The column name `.mvRow` is reserved: an `x` that has one is an error.
 #' The rows that have volume are passed to the method's functions in input order, and **row `i` of
 #' every output must correspond to row `i` of the input it received**. A member that merges or sorts
 #' by key must restore the received order. As a guard, the received table carries a hidden row-id
 #' column `.mvRow`; when a whole-chain function (or a volume stage) returns a table that still has
 #' a `.mvRow` column, `merchVolume()` checks it and reorders the rows by it. Without that column,
-#' position is trusted. `.mvRow` is never returned to the caller.
+#' position is trusted. Per-row `lowConfidence` attributes follow the same reordering. `.mvRow` is
+#' never returned to the caller.
 #'
 #' @section Stage and chain signatures:
 #' Stage functions are `stem(x, tables)`, `merch(stem, x, tables)` and
@@ -57,17 +59,22 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
   for (m in methods) .checkDirection(m, "toVolume", "merchVolume")
   if (anyNA(x$AGB))
     warning(sprintf("%d NA value(s) in `AGB` set to 0 volume.", sum(is.na(x$AGB))), call. = FALSE)
-  naOnset <- new.env(parent = emptyenv())
-  blocks <- lapply(methods, .merchVolumeOne, x = x, tables = tables, minMerchAge = minMerchAge,
-                   intermediates = intermediates, naOnset = naOnset)
-  if (length(naOnset) > 0L)
+  blocks <- vector("list", length(methods))
+  naOnset <- integer(length(methods))
+  for (i in seq_along(methods)) {
+    r <- .merchVolumeOne(methods[[i]], x, tables, minMerchAge, intermediates)
+    blocks[[i]] <- r$block
+    naOnset[i] <- r$naOnset
+  }
+  if (any(naOnset > 0L))
     warning(sprintf("The onset rule gave NA for up to %d row(s) (method(s): %s); they get 0 volume.",
-                    max(unlist(as.list(naOnset))), paste(sort(names(naOnset)), collapse = ", ")),
-            call. = FALSE)
+                    max(naOnset),
+                    paste0("'", unique(vapply(methods[naOnset > 0L], function(m) m$name, "")), "'",
+                           collapse = ", ")), call. = FALSE)
   if (length(blocks) == 1L) blocks[[1L]] else data.table::rbindlist(blocks, use.names = TRUE)
 }
 
-.merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates, naOnset) {
+.merchVolumeOne <- function(m, x, tables, minMerchAge, intermediates) {
   n <- nrow(x)
   AGB <- x$AGB
   AGB[is.na(AGB)] <- 0
@@ -76,10 +83,8 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
   if (!is.logical(has) || length(has) != n)
     stop(sprintf("Method '%s': the onset rule must return a logical of length %d.", m$name, n),
          call. = FALSE)
-  if (anyNA(has)) {
-    assign(m$name, sum(is.na(has)), envir = naOnset)
-    has[is.na(has)] <- FALSE
-  }
+  nNA <- sum(is.na(has))
+  has[is.na(has)] <- FALSE
   idx <- which(has & AGB > 0)
 
   vol <- stem <- merchStem <- numeric(n)
@@ -121,7 +126,7 @@ merchVolume <- function(x, method = "boudewynSplit", tables = NULL, minMerchAge 
     data.table::set(out, j = "stem", value = stem)
     data.table::set(out, j = "merchStem", value = merchStem)
   }
-  out[]
+  list(block = out[], naOnset = nNA)
 }
 
 # A missing flag (NULL) counts as FALSE, and so does an NA entry; a flag of the wrong length is an

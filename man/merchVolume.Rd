@@ -50,12 +50,14 @@ are given once per call, not once per method.
 
 \section{Row alignment}{
 
+The column name \code{.mvRow} is reserved: an \code{x} that has one is an error.
 The rows that have volume are passed to the method's functions in input order, and \strong{row \code{i} of
 every output must correspond to row \code{i} of the input it received}. A member that merges or sorts
 by key must restore the received order. As a guard, the received table carries a hidden row-id
 column \code{.mvRow}; when a whole-chain function (or a volume stage) returns a table that still has
 a \code{.mvRow} column, \code{merchVolume()} checks it and reorders the rows by it. Without that column,
-position is trusted. \code{.mvRow} is never returned to the caller.
+position is trusted. Per-row \code{lowConfidence} attributes follow the same reordering. \code{.mvRow} is
+never returned to the caller.
 }
 
 \section{Stage and chain signatures}{

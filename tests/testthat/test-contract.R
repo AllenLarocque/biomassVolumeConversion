@@ -241,23 +241,46 @@ test_that("paramVersion matches set names, drops NA, joins in declared order", {
                                    ecozone = 9L), "toyForward", tables = chr)$paramVersion), NA_character_)
 })
 
-test_that("named comparison lists and malformed methods are parsed by shape", {
+test_that("method objects, comparison lists and malformed methods are parsed by the rule", {
   rm <- registerToys(); on.exit(rm(), add = TRUE)
-  out <- merchVolume(toyData(), list(chain = "toyChain", stages = merchVolumeMethod("toySplit")))
-  expect_equal(nrow(out), 10L)
+  expect_s3_class(merchVolumeMethod("toySplit"), "mvMethod")
+  # names of a comparison list are ignored, even when they are method fields
+  out <- merchVolume(toyData(), list(label = "toyChain", other = "toySplit"))
   expect_equal(out$method, rep(c("toyChain", "toySplit"), each = 5))
-  expect_error(merchVolume(toyData(), list(onset = "ageThreshold", label = "oops")), "stages|chain")
+  f <- function(x, tables) data.table::data.table(vol = x$AGB, lowConfidence = FALSE,
+                                                  stem = x$AGB, merchStem = x$AGB)
+  attr(f, "label") <- "bare"
+  out <- merchVolume(toyData(), list(chain = f, x = "toySplit"))
+  expect_equal(out$method, rep(c("bare", "toySplit"), each = 5))
+  out <- merchVolume(toyData(), list(onset = "toyChain", tables = "toySplit"))
+  expect_equal(unique(out$method), c("toyChain", "toySplit"))
+  # a method-shaped list with an invalid field names the field
+  expect_error(merchVolume(toyData(), list(chain = "invalid")), "`chain` must be a function")
+  expect_error(merchVolume(toyData(), list(chain = f, direction = "sideways")), "direction")
+  # a named comparison list built from merchVolumeMethods()
+  ms <- merchVolumeMethods("toVolume")[c("toySplit", "toyChain")]
+  out <- merchVolume(toyData(), ms)
+  expect_equal(out$method, rep(c("toySplit", "toyChain"), each = 5))
+  # a method-shaped plain list is one method
+  expect_equal(unique(merchVolume(toyData(), list(chain = f, label = "own"))$method), "own")
   # a stages-based toVolume object sent to standBiomass names the direction
   x <- data.table::data.table(vol = 1, canfi_species = 101L, juris_id = "BC", ecozone = 9L)
   expect_error(standBiomass(x, merchVolumeMethod("toySplit")), "toySplit.*toVolume")
   expect_error(standBiomass(x, c("toyForward", "toyForward")), "single")
 })
 
-test_that("stage and onset references resolve with a clear error", {
+test_that("a resolved method object with an unregistered member names the method and member", {
   rm <- registerToys(); on.exit(rm(), add = TRUE)
+  m <- merchVolumeMethod("toySplit")
   unregisterMerchVolumeMember("stem", "toyStem")
   expect_error(merchVolume(toyData(), "toySplit"), "toySplit.*stem.*toyStem")
-  expect_error(merchVolume(toyData(), merchVolumeMethod("toySplit")), "stem stage 'toyStem' is not registered")
+  expect_error(merchVolume(toyData(), m), "toySplit.*stem.*toyStem")
+  registerMerchVolumeOnset("toyOnset2", function(x, tables, minMerchAge) rep(TRUE, nrow(x)))
+  mc <- merchVolumeMethod("toyChain"); mc$onset <- "toyOnset2"
+  unregisterMerchVolumeMember("onset", "toyOnset2")
+  expect_error(merchVolume(toyData(), mc), "toyChain.*onset.*toyOnset2")
+  # registration-time check on a plain list also names the method
+  expect_error(registerMerchVolumeMethod("zz", list(chain = identity, onset = "nope")), "zz.*nope")
 })
 
 test_that("standBiomass output is validated naming the method", {
@@ -312,6 +335,26 @@ test_that("an NA onset gives 0 with a single warning per call, also in compariso
   expect_equal(n, 2L)   # one for AGB, one for the onset
 })
 
+test_that("onset-NA counts are tracked by method position, not label", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  mk <- function(lab, nm = NULL) {
+    f <- function(x, tables) data.table::data.table(vol = x$AGB, lowConfidence = FALSE,
+                                                    stem = x$AGB, merchStem = x$AGB)
+    attr(f, "label") <- lab; f
+  }
+  x <- toyData(); x$age[1] <- NA
+  for (lab in c("", ".local", "custom")) {
+    expect_warning(out <- merchVolume(x, mk(lab)), "NA for up to 1 row")
+    expect_equal(out$vol[1], 0)
+  }
+  # two methods with the same label: the larger count is kept
+  onsetFew <- function(x, tables, minMerchAge) c(NA, rep(TRUE, nrow(x) - 1L))
+  onsetMore <- function(x, tables, minMerchAge) c(NA, NA, NA, rep(TRUE, nrow(x) - 3L))
+  m1 <- merchVolumeMethod(mk("same")); m1$onset <- onsetMore
+  m2 <- merchVolumeMethod(mk("same")); m2$onset <- onsetFew
+  expect_warning(merchVolume(toyData(), list(m1, m2)), "up to 3 row")
+})
+
 test_that("minMerchAge is validated", {
   rm <- registerToys(); on.exit(rm(), add = TRUE)
   for (bad in list(NA, "15", -1, c(1, 2), NULL))
@@ -328,6 +371,81 @@ test_that("a zero-row x works in both directions", {
   o <- standBiomass(x, "toyForward")
   expect_equal(nrow(o), 0L)
   expect_true(all(c("AGB", "foliage", "method", "paramVersion") %in% names(o)))
+})
+
+test_that("confidence attributes follow the .mvRow reorder (chain and volume stage)", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData()[c(1, 3)]; x[, AGB := c(100, 40)]   # two active rows
+  # chain returns reversed rows with .mvRow; the only TRUE flag is in the table attribute
+  rev1 <- function(x, tables) {
+    r <- data.table::data.table(vol = 0.8 * x$AGB, lowConfidence = FALSE, stem = x$AGB,
+                                merchStem = x$AGB, .mvRow = x$.mvRow)[.N:1]
+    attr(r, "lowConfidence") <- x$AGB[nrow(x):1] > 50; r
+  }
+  attr(rev1, "label") <- "rev1"
+  out <- merchVolume(x, rev1)
+  expect_equal(out$vol, c(80, 32)); expect_equal(out$lowConfidence, c(TRUE, FALSE))
+  # volume stage: attribute on the table, and on vol, with reversed rows and .mvRow
+  mk <- function(where) function(ms, x, tables) {
+    v <- 2 * ms
+    r <- data.table::data.table(vol = v, lowConfidence = FALSE, .mvRow = x$.mvRow)
+    flag <- x$AGB > 50
+    if (where == "table") attr(r, "lowConfidence") <- flag
+    else { v <- r$vol; attr(v, "lowConfidence") <- flag; data.table::set(r, j = "vol", value = v) }
+    r[.N:1]  # reversal after attaching: flags reversed with the rows
+  }
+  rev2 <- function(where) function(ms, x, tables) {
+    r <- mk(where)(ms, x, tables)
+    # re-attach flags so that they correspond to the reversed rows
+    flag <- rev(x$AGB > 50)
+    if (where == "table") attr(r, "lowConfidence") <- flag
+    else { v <- r$vol; attr(v, "lowConfidence") <- flag; data.table::set(r, j = "vol", value = v) }
+    r
+  }
+  for (w in c("table", "vol")) {
+    m <- merchVolumeMethod("toySplit"); m$stages$volume <- rev2(w)
+    out <- merchVolume(x, m)
+    expect_equal(out$vol, c(80, 32))
+    expect_equal(out$lowConfidence, c(TRUE, FALSE), info = w)
+  }
+  # in-order .mvRow keeps the attribute too
+  inorder <- function(ms, x, tables) {
+    r <- data.table::data.table(vol = 2 * ms, lowConfidence = FALSE, .mvRow = x$.mvRow)
+    attr(r, "lowConfidence") <- x$AGB > 50; r
+  }
+  m <- merchVolumeMethod("toySplit"); m$stages$volume <- inorder
+  expect_equal(merchVolume(x, m)$lowConfidence, c(TRUE, FALSE))
+})
+
+test_that("callbacks receive input with its data.table key", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData(); data.table::setkey(x, canfi_species)
+  lookup <- data.table::data.table(canfi_species = c(101L, 204L), mult = c(1, 2))
+  f <- function(x, tables) {
+    r <- x[lookup]     # needs the key on canfi_species
+    data.table::data.table(vol = r$AGB * r$mult, lowConfidence = FALSE, stem = r$AGB, merchStem = r$AGB)
+  }
+  attr(f, "label") <- "keyed lookup"
+  out <- merchVolume(x, f)
+  expect_equal(out$vol, ifelse(out$age >= 15 & out$AGB > 0, out$AGB * c(`101` = 1, `204` = 2)[as.character(out$canfi_species)], 0),
+               ignore_attr = TRUE)
+  g <- function(x, tables) {
+    r <- x[lookup]
+    data.table::data.table(AGB = r$vol * r$mult, stem = r$vol, merchStem = r$vol, bark = r$vol,
+                           branches = r$vol, foliage = r$vol)
+  }
+  attr(g, "direction") <- "toBiomass"
+  z <- data.table::data.table(vol = c(5, 10), canfi_species = c(101L, 204L), juris_id = "BC", ecozone = 9L)
+  data.table::setkey(z, canfi_species)
+  expect_equal(standBiomass(z, g)$AGB, c(5, 20))
+})
+
+test_that("a caller-supplied .mvRow column is an error", {
+  rm <- registerToys(); on.exit(rm(), add = TRUE)
+  x <- toyData(); x[, .mvRow := 1:5]
+  expect_error(merchVolume(x, "toySplit"), "\\.mvRow.*reserved")
+  z <- data.table::data.table(vol = 1, canfi_species = 101L, juris_id = "BC", ecozone = 9L, .mvRow = 1L)
+  expect_error(standBiomass(z, "toyForward"), "\\.mvRow.*reserved")
 })
 
 test_that("tests do not leak registrations", {
