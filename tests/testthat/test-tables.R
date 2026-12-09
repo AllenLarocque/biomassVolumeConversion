@@ -65,12 +65,14 @@ test_that("loaded tables are normalised to one schema (both NFI versions)", {
   }
   t3 <- tb$nfi_2007$table3
   expect_true(all(c("canfi_species", "juris_id", "ecozone", "genus", "a", "b", "volm") %in% names(t3)))
-  expect_setequal(t3$genus, c("PICE", "PINU", "POPU"))
-  expect_setequal(tb$nfi_2007$table5$genus, c("PICE", "PINU", "POPU"))
+  # predominant-genus classes (Boudewyn et al. 2007, Appendix 7)
+  expect_identical(t3[canfi_species == 105L, genus][1], 1L)
+  expect_identical(t3[canfi_species == 1201L, genus][1], 9L)
+  expect_true(all(c(1L, 2L, 9L, 7L, 12L, 13L) %in% tb$nfi_2007$table5$genus))
   expect_true("ecozone" %in% names(tb$nfi_2007$table6))
   expect_type(tb$nfi_2007$table3$canfi_species, "integer")
   p <- CBMutils::boudewynParamsM3(1201L, "BC", 9L, tb$nfi_2007)
-  expect_identical(p$table5$genus, "POPU")
+  expect_identical(p$table5$genus, 9L)
 })
 
 test_that("standBiomass: boudewynForward gives CBMutils::m3ToAGB and components summing to AGB", {
@@ -100,4 +102,33 @@ test_that("round trip: merchVolume(standBiomass(vol)$AGB, 'boudewynInverse') ret
     expect_true(any(unique1))
     expectNear(back$vol[unique1], x$vol[unique1], 1e-6, info = sp)
   }
+})
+
+test_that("tableMerch = NULL reuses a cached merchantabilityParams.csv without contacting Drive", {
+  restore <- localOpts(); on.exit(restore(), add = TRUE)
+  proxies <- c("https_proxy", "http_proxy", "HTTPS_PROXY", "HTTP_PROXY", "no_proxy", "NO_PROXY")
+  oldEnv <- Sys.getenv(proxies, unset = NA)
+  on.exit({
+    for (v in proxies) if (is.na(oldEnv[[v]])) Sys.unsetenv(v) else do.call(Sys.setenv, as.list(oldEnv[v]))
+  }, add = TRUE)
+  # any network attempt fails at once
+  Sys.setenv(https_proxy = "http://127.0.0.1:9", http_proxy = "http://127.0.0.1:9",
+             HTTPS_PROXY = "http://127.0.0.1:9", HTTP_PROXY = "http://127.0.0.1:9",
+             no_proxy = "", NO_PROXY = "")
+  d <- fixtureDir(checksums = TRUE)    # every file, merchantabilityParams.csv included
+  tb <- merchVolumeTables("boudewynSplit", dir = d)
+  mpath <- file.path(d, "merchantabilityParams.csv")
+  expect_identical(tb$versions[set == "tableMerch", sha256], sha(mpath))
+  expect_identical(paramVersionOf(tb, "tableMerch"), paste0("tableMerch@", substr(sha(mpath), 1, 8)))
+  expect_true(all(tb$tableMerch$minAge == 0))
+})
+
+test_that("the version of a tableMerch given as a table does not depend on how it was read", {
+  restore <- localOpts(); on.exit(restore(), add = TRUE)
+  d <- fixtureDir(setdiff(names(fixtureCsv), "merchantabilityParams.csv"), checksums = TRUE)
+  mpath <- file.path(fixtureDir("merchantabilityParams.csv"), "merchantabilityParams.csv")
+  a <- merchVolumeTables("boudewynSplit", dir = d, tableMerch = data.table::fread(mpath))
+  b <- merchVolumeTables("boudewynSplit", dir = d, tableMerch = utils::read.csv(mpath))
+  expect_identical(paramVersionOf(a, "tableMerch"), paramVersionOf(b, "tableMerch"))
+  expect_match(paramVersionOf(a, "tableMerch"), "^tableMerch@[0-9a-f]{8}$")
 })

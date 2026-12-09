@@ -18,20 +18,29 @@
 
 .tableUrl <- function(set, file) if (set == "tableMerch") .tableMerchUrl else paste0(.nfiBase, file)
 
-# The 2007 files code genera by number. Table 5 genus numbers, as the current NFI Table 5 names them
-# (its canfi_genus and genus columns); 12 and 13 are both generic hardwoods there.
-.genusTable5 <- c(`1` = "PICE", `2` = "PINU", `3` = "ABIE", `4` = "TSUG", `5` = "PSEU", `6` = "LARI",
-                  `7` = "THUJ", `8` = "GENC", `9` = "POPU", `10` = "BETU", `11` = "ACER",
-                  `12` = "GENH", `13` = "GENH")
-# Genus of a CanFI species code (canfi_species %/% 100), as the current NFI Table 3 names them.
-# Codes the current Table 3 gives two genera (19, 29, 39) or none (40, 45, 50, 55) are left out:
-# their genus is NA and the Table 5 lookup stops on them with an error naming the key.
-.genusOfSpecies <- c(`1` = "PICE", `2` = "PINU", `3` = "ABIE", `4` = "TSUG", `5` = "PSEU",
-                     `6` = "LARI", `7` = "THUJ", `8` = "JUNI", `9` = "TAXU", `10` = "CHAM",
-                     `11` = "GENC", `12` = "POPU", `13` = "BETU", `14` = "ACER", `15` = "GENH",
-                     `16` = "CARY", `17` = "JUGL", `18` = "ALNU", `20` = "FAGU", `21` = "QUER",
-                     `22` = "ULMU", `26` = "SASS", `27` = "PLAT", `28` = "PRUN", `30` = "TILI",
-                     `33` = "ARBU", `34` = "FRAX", `35` = "SALI")
+# The 2007 files key Table 5 on the predominant-genus classes of Boudewyn et al. (2007), Appendix 7
+# (BC-X-411, p. 107): 1 spruce, 2 pine, 3 fir, 4 hemlock, 5 Douglas-fir, 6 larch, 7 cedar and other
+# conifers (Thuja, Juniperus, Taxus, Chamaecyparis), 8 unspecified conifers, 9 poplar, 10 birch,
+# 11 maple, 12 other broadleaved species (the named hardwood genera, Carya to Sorbus), 13 unspecified
+# broadleaved species. The 2007 Table 3 gets its class from the species code (Appendix 7 species
+# list), by genus code (canfi_species %/% 100):
+.class2007 <- c(`1` = 1L, `2` = 2L, `3` = 3L, `4` = 4L, `5` = 5L, `6` = 6L,
+                `7` = 7L, `8` = 7L, `9` = 7L, `10` = 7L,          # Thuja, Juniperus, Taxus, Chamaecyparis
+                `11` = 8L,                                        # 1100 other softwoods, 1150 unspecified softwoods
+                `12` = 9L, `13` = 10L, `14` = 11L,
+                `15` = 12L,                                       # 1500 other hardwoods (1550: class 13, below)
+                stats::setNames(rep(12L, 24L), 16:39))            # Carya ... Sorbus
+# Species codes whose class is not that of their genus code.
+.class2007Species <- c(`1550` = 13L)                               # unspecified broadleaved species
+# Codes 4000 (tolerant hardwoods), 4500, 5000 (intolerant hardwoods) and 5500 are species groups with
+# no single predominant genus: no class, so the Table 5 lookup stops on them, naming the key.
+.classOf2007 <- function(canfi_species) {
+  cls <- unname(.class2007[as.character(canfi_species %/% 100L)])
+  sp <- as.character(canfi_species)
+  hit <- sp %in% names(.class2007Species)
+  cls[hit] <- unname(.class2007Species[sp[hit]])
+  cls
+}
 
 #' Load the parameter tables of the registered methods
 #'
@@ -49,17 +58,28 @@
 #'
 #' All tables are normalised to the current set's column names: `canfi_spec` becomes
 #' `canfi_species` and header spaces are dropped; in the 2007 files `jur`, `eco` and `species` become
-#' `juris_id`, `ecozone` and `canfi_species`, Newfoundland's `NF` becomes `NL`, numeric Table 5
-#' genera become the current genus codes (`PICE`, ...), and Table 3 gets a `genus` column from the
-#' species code. `tableMerch` gets `minAge = 0` (the onset rule handles age).
+#' `juris_id`, `ecozone` and `canfi_species`, and Newfoundland's `NF` becomes `NL`. The 2007 Table 5 is
+#' keyed on the predominant-genus classes of Boudewyn et al. (2007, Appendix 7; 1 spruce ... 12 other
+#' broadleaved species, 13 unspecified broadleaved species), which stay numeric in `genus`; the
+#' 2007 Table 3 gets the class of each species in `genus` (species groups such as 4000 tolerant
+#' hardwoods have none, and stop with an error naming the key). `tableMerch` gets `minAge = 0` (the
+#' onset rule handles age).
+#'
+#' Some 2007 Table 4 and 5 rows have `a = 0` with a large exponent `b` (e.g. -2 897 571): the factor is
+#' the constant `k`, but `0 * x^b` is `NaN` for small `x`. On load, `b` is set to 0 where `a` is 0,
+#' which leaves the equation unchanged; `attr(tables$nfi_2007, "zeroAmplitude")` records the
+#' number of rows changed per table.
 #'
 #' The 2007 Table 7 gives its proportions to 3 digits, so many of its sets of four proportions
 #' (`p_sw_low`, `p_sb_low`, `p_br_low`, `p_fl_low`, and the same for `_high`) sum to 1 +/- 0.001 or
-#' a little more, which [CBMutils::biomProp()] refuses. On load, each set that sums to within 0.01
-#' of 1 is divided by its sum; sets further off are kept as they are, so the conversion stops on
+#' a little more, which [CBMutils::biomProp()] refuses. On load, each set that sums to between 0.99
+#' and 1.01 is divided by its sum; sets further off are kept as they are, so the conversion stops on
 #' those keys with an error naming them. `attr(tables$nfi_2007, "rescaled")` records the number of
 #' table rows and of proportion sets rescaled and the largest adjustment (`|sum - 1|`). The
-#' recorded SHA-256 is still that of the downloaded file.
+#' recorded SHA-256 is still that of the downloaded file (as for the `zeroAmplitude` change).
+#'
+#' A cached `merchantabilityParams.csv` (with its entry in `CHECKSUMS.txt`) is reused without
+#' contacting Google Drive.
 #'
 #' Table sets a method declares that are not one of these three are left to the caller.
 #'
@@ -71,7 +91,8 @@
 #' @return A list with one element per loaded set (`nfi_current`, `nfi_2007`: named lists of
 #'   `data.table`s; `tableMerch`: a `data.table`) and `versions`, a `data.table(set, file, sha256)`
 #'   with the SHA-256 of every file (for a `tableMerch` given as a table, `file` is `NA` and
-#'   `sha256` is the hash of the serialised table). `attr(, "paramVersion")` is a named character
+#'   `sha256` is the hash of its normalised key and parameter columns, so the same table read with
+#'   [data.table::fread()] or [utils::read.csv()] gives the same version). `attr(, "paramVersion")` is a named character
 #'   vector, one entry per loaded set, from [paramVersionOf()]; [merchVolume()] and
 #'   [standBiomass()] copy it into their `paramVersion` column.
 #' @export
@@ -89,7 +110,12 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
   paths <- lapply(stats::setNames(nm = sets), function(set) {
     files <- .tableSources[[set]]
     vapply(files, function(f) {
-      p <- reproducible::prepInputs(url = .tableUrl(set, f), destinationPath = dir, targetFile = f,
+      # archive = NA: for the Google Drive file, prepInputs() otherwise asks Drive about the file
+      # before it looks for the cached copy
+      p <- if (set == "tableMerch")
+        reproducible::prepInputs(url = .tableUrl(set, f), destinationPath = dir, targetFile = f,
+                                 archive = NA, fun = NA)
+      else reproducible::prepInputs(url = .tableUrl(set, f), destinationPath = dir, targetFile = f,
                                     fun = NA)
       p <- as.character(p)
       if (length(p) != 1L || !file.exists(p)) p <- file.path(dir, f)
@@ -111,9 +137,18 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
     if (set == "nfi_2007") {
       rs <- .rescale2007Table7(tabs$table7)
       tabs$table7 <- rs$table
+      zero <- c(table4 = 0L, table5 = 0L)
+      for (t in c("table4", "table5")) {
+        za <- .zeroAmplitude(tabs[[t]])
+        tabs[[t]] <- za$table
+        zero[[t]] <- za$n
+      }
     }
     out[[set]] <- if (set == "tableMerch") tabs[[1]] else tabs
-    if (set == "nfi_2007") attr(out[[set]], "rescaled") <- rs$record
+    if (set == "nfi_2007") {
+      attr(out[[set]], "rescaled") <- rs$record
+      attr(out[[set]], "zeroAmplitude") <- as.list(zero)
+    }
     versions[[set]] <- data.table::data.table(
       set = set, file = basename(unname(files)),
       sha256 = vapply(unname(files), function(f) digest::digest(file = f, algo = "sha256"), ""))
@@ -130,7 +165,7 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
       out$tableMerch <- .normaliseTable("tableMerch", "tableMerch", data.table::as.data.table(tableMerch))
       versions$tableMerch <- data.table::data.table(
         set = "tableMerch", file = NA_character_,
-        sha256 = digest::digest(as.data.frame(tableMerch), algo = "sha256"))
+        sha256 = .tableMerchHash(out$tableMerch))
     } else {
       stop("`tableMerch` must be NULL, a file path or a table.", call. = FALSE)
     }
@@ -155,13 +190,11 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
   if (set == "nfi_2007") {
     data.table::setnames(dt, c("jur", "eco"), c("juris_id", "ecozone"), skip_absent = TRUE)
     if (table == "table5") {
-      data.table::setnames(dt, "genus", "canfi_genus")
-      dt[, genus := unname(.genusTable5[as.character(canfi_genus)])]
+      dt[, genus := as.integer(genus)]              # predominant-genus class (Appendix 7)
     } else {
       data.table::setnames(dt, "species", "canfi_species", skip_absent = TRUE)
     }
-    if (table == "table3")
-      dt[, genus := unname(.genusOfSpecies[as.character(canfi_species %/% 100L)])]
+    if (table == "table3") dt[, genus := .classOf2007(as.integer(canfi_species))]
     dt[juris_id == "NF", juris_id := "NL"]
   }
   if ("juris_id" %in% names(dt)) dt[, juris_id := as.character(juris_id)]
@@ -186,7 +219,8 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
     m <- as.matrix(t7[, cols, with = FALSE])
     tot <- rowSums(m)
     dev <- abs(tot - 1)
-    fix <- which(!is.na(tot) & dev > 1e-9 & dev <= 0.01)   # 1e-9: floating-point noise is not a rescale
+    # bounds with a floating-point allowance (0.99 - 1 is not exactly -0.01); 1e-9: noise is no rescale
+    fix <- which(!is.na(tot) & tot >= 0.99 - 1e-9 & tot <= 1.01 + 1e-9 & dev > 1e-9)
     if (length(fix)) {
       m[fix, ] <- m[fix, , drop = FALSE] / tot[fix]
       for (j in seq_along(cols)) data.table::set(t7, j = cols[j], value = m[, j])
@@ -198,12 +232,32 @@ merchVolumeTables <- function(methods = names(merchVolumeMethods()), dir, tableM
   list(table = t7, record = list(rows = sum(touched), sets = nSets, maxAdjustment = maxAdj))
 }
 
+# 2007 Table 4/5 rows with a = 0: the factor k + a * x^b is the constant k, but with a large
+# negative b, x^b overflows for small x and 0 * Inf is NaN. Setting b = 0 there keeps the equation.
+.zeroAmplitude <- function(tbl) {
+  if (!all(c("a", "b") %in% names(tbl))) return(list(table = tbl, n = 0L))
+  tbl <- data.table::copy(tbl)
+  hit <- which(!is.na(tbl$a) & tbl$a == 0 & !is.na(tbl$b) & tbl$b != 0)
+  if (length(hit)) data.table::set(tbl, i = hit, j = "b", value = 0)
+  list(table = tbl, n = length(hit))
+}
+
+# Hash of a tableMerch given as a table: its key and parameter columns in a fixed order and type, so
+# the version does not depend on how the table was read.
+.tableMerchHash <- function(tm) {
+  df <- data.frame(juris_id = as.character(tm$juris_id), ecozone = as.integer(tm$ecozone),
+                   canfi_species = as.integer(tm$canfi_species), a = as.double(tm$a),
+                   b = as.double(tm$b), k = as.double(tm$k), cap = as.double(tm$cap),
+                   stringsAsFactors = FALSE)
+  digest::digest(df, algo = "sha256")
+}
+
 #' Parameter version of a table set
 #'
 #' The version string recorded in `paramVersion` and in consumers' cache keys:
 #' `NFI-current@<8 hex>` and `NFI-2007@<8 hex>` (the first 8 hexadecimal digits of the SHA-256 of
 #' that set's Table 3 file) and `tableMerch@<8 hex>` (of `merchantabilityParams.csv`, or of the
-#' serialised table when it was given as a table). The full SHA-256 of every file is in
+#' normalised table when it was given as a table). The full SHA-256 of every file is in
 #' `tables$versions`.
 #'
 #' @param tables A tables object from [merchVolumeTables()].

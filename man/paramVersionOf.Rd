@@ -18,6 +18,6 @@ A string; \code{NA_character_} when the set was not loaded.
 The version string recorded in \code{paramVersion} and in consumers' cache keys:
 \verb{NFI-current@<8 hex>} and \verb{NFI-2007@<8 hex>} (the first 8 hexadecimal digits of the SHA-256 of
 that set's Table 3 file) and \verb{tableMerch@<8 hex>} (of \code{merchantabilityParams.csv}, or of the
-serialised table when it was given as a table). The full SHA-256 of every file is in
+normalised table when it was given as a table). The full SHA-256 of every file is in
 \code{tables$versions}.
 }

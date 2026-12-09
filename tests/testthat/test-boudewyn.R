@@ -74,56 +74,92 @@ test_that("boudewynInverse is CBMutils::AGBtoM3 where the inverse is unique, and
   expect_equal(out$stem / pst, x$AGB, tolerance = 1e-8)
 })
 
-test_that("mixed keys in unsorted input: each row converted with its own key, input order kept", {
+test_that("mixed keys: repeated species across locations, shuffled; batch equals per-key calls", {
   tb <- fixtureTables()
+  keys <- data.table::data.table(canfi_species = c(100L, 101L, 105L, 204L, 1201L, 105L, 1201L),
+                                 juris_id = c(rep("BC", 5), "AB", "AB"), ecozone = 9L)
   set.seed(3)
-  x <- data.table::data.table(canfi_species = sample(c(101L, 105L, 204L, 1201L), 24, TRUE),
-                              juris_id = "BC", ecozone = 9L, AGB = round(runif(24, 5, 250), 1),
-                              age = sample(c(10L, 50L, 120L), 24, TRUE))
+  x <- keys[sample(nrow(keys), 40, TRUE)]
+  x[, `:=`(AGB = round(runif(.N, 5, 250), 1), age = sample(c(10L, 50L, 120L), .N, TRUE))]
+  keyOf <- paste(x$canfi_species, x$juris_id, x$ecozone)
+  # white spruce and aspen appear in both BC 9 and AB 9; 100/BC/9 is cap-only in tableMerch
+  expect_true(all(c("105 AB 9", "105 BC 9", "1201 AB 9", "1201 BC 9", "100 BC 9") %in% keyOf))
+  perKey <- function(fun, v) {
+    out <- numeric(nrow(x))
+    for (k in unique(keyOf)) { i <- which(keyOf == k); out[i] <- fun(x[i])[[v]] }
+    out
+  }
   for (m in toVolume) {
     out <- merchVolume(x, m, tables = tb)
-    one <- numeric(nrow(x))
-    for (sp in unique(x$canfi_species)) {
-      i <- which(x$canfi_species == sp)
-      one[i] <- merchVolume(x[i], m, tables = tb)$vol
-    }
-    expect_equal(out$vol, one, tolerance = 1e-7, info = m)
+    expect_equal(out$vol, perKey(function(z) merchVolume(z, m, tables = tb), "vol"),
+                 tolerance = 1e-7, info = m)
+    expect_identical(out$lowConfidence,
+                     as.logical(perKey(function(z) merchVolume(z, m, tables = tb), "lowConfidence")),
+                     info = m)
     expect_equal(out$AGB, x$AGB)
+  }
+  # species alone would not do: the same species gives different volumes in BC 9 and AB 9
+  sp <- merchVolume(x, "boudewynSplit", tables = tb)
+  i1 <- which(keyOf == "105 BC 9" & x$age >= 15)[1]
+  z <- x[i1]; z[, juris_id := "AB"]
+  expect_false(isTRUE(all.equal(sp$vol[i1], merchVolume(z, "boudewynSplit", tables = tb)$vol)))
+  # the cap-only row is flagged, its neighbours are not (unless for another reason)
+  capRows <- keyOf == "100 BC 9" & x$age >= 15
+  expect_true(all(sp$lowConfidence[capRows]))
+  expect_false(any(sp$lowConfidence[!capRows & keyOf %in% c("105 BC 9", "105 AB 9") & sp$vol < 500]))
+  # forward direction
+  y <- data.table::copy(keys[sample(nrow(keys), 30, TRUE)])
+  y[, vol := round(runif(.N, 0.5, 400), 1)]
+  keyY <- paste(y$canfi_species, y$juris_id, y$ecozone)
+  for (m in toBiomass) {
+    out <- standBiomass(y, m, tables = tb)
+    for (k in unique(keyY)) {
+      i <- which(keyY == k)
+      one <- standBiomass(y[i], m, tables = tb)
+      for (cc in c("AGB", "stem", "merchStem", "bark", "branches", "foliage"))
+        expect_identical(out[[cc]][i], one[[cc]], info = paste(m, k, cc))
+    }
   }
 })
 
 test_that("2007 Table 7 proportion sets within 0.01 of 1 are rescaled on load; others stop naming the key", {
   tb <- fixtureTables()
-  # 2007 Table 7 as printed: aspen BC 9 sums to 1.001 in both sets, lodgepole pine in its high set;
-  # rescaled, so aspen now converts
+  # 2007 Table 7 as printed: 10 proportion sets in 8 of the fixture's 12 rows sum to 0.999 or 1.001
+  # (aspen BC 9 in both sets); rescaled, so aspen now converts
   rec <- attr(tb$nfi_2007, "rescaled")
-  expect_identical(rec$rows, 2L)
-  expect_identical(rec$sets, 3L)
+  expect_identical(rec$rows, 8L)
+  expect_identical(rec$sets, 10L)
   expect_equal(rec$maxAdjustment, 0.001, tolerance = 1e-9)
-  a7 <- tb$nfi_2007$table7[canfi_species == 1201L]
+  a7 <- tb$nfi_2007$table7[canfi_species == 1201L & juris_id == "BC"]
   expect_equal(a7[, p_sw_low + p_sb_low + p_br_low + p_fl_low], 1, tolerance = 1e-12)
   expect_equal(a7$p_sw_low, 0.647 / 1.001)
   expect_true(merchVolume(bc9(1201, AGB = 70), "boudewynInverse2007", tables = tb)$vol > 0)
   s <- data.table::data.table(vol = c(0.5, 50), canfi_species = 1201L, juris_id = "BC", ecozone = 9L)
   expect_no_error(standBiomass(s, "boudewynForward2007", tables = tb))
 
-  # a row summing to 1.0006 (white spruce low set edited), and one 0.02 off (black spruce low set)
+  # edited sets: 1.0006 (white spruce BC 9), exactly 0.990 (white spruce AB 9) and 1.010 (aspen AB 9),
+  # all rescaled; 1.020 (black spruce BC 9), kept
   lines <- fixtureCsv[["appendix2_table7_v2.csv"]]
   lines <- sub("^BC,9,105,8,525,0.433,0.06,0.321,0.186,", "BC,9,105,8,525,0.433,0.06,0.321,0.1866,", lines)
   lines <- sub("^BC,9,101,2,380,0.553,0.148,0.115,0.184,", "BC,9,101,2,380,0.553,0.148,0.115,0.204,", lines)
-  expect_length(grep("0.1866|0.204,", lines), 2L)
+  lines <- sub("^AB,9,105,8,648,0.457,0.082,0.22,0.24,", "AB,9,105,8,648,0.457,0.082,0.22,0.231,", lines)
+  lines <- sub("^AB,9,1201,1,803,0.687,0.208,0.051,0.055,", "AB,9,1201,1,803,0.687,0.208,0.051,0.064,", lines)
+  expect_length(grep("0.1866,|0.204,|0.231,|0.064,", lines), 4L)
   d <- fixtureDir()
   writeLines(lines, file.path(d, "appendix2_table7_v2.csv"))
   src <- biomassVolumeConversion:::.tableSources
   tb2 <- biomassVolumeConversion:::.readTableSets(
     list(nfi_2007 = stats::setNames(file.path(d, src$nfi_2007), names(src$nfi_2007))))
   rec2 <- attr(tb2$nfi_2007, "rescaled")
-  expect_identical(rec2$rows, 3L)               # pine, aspen and white spruce; black spruce kept
-  expect_equal(rec2$maxAdjustment, 0.001, tolerance = 1e-9)
-  w7 <- tb2$nfi_2007$table7[canfi_species == 105L]
+  expect_identical(rec2$rows, 9L)               # the 8 above and white spruce BC 9; black spruce kept
+  expect_equal(rec2$maxAdjustment, 0.01, tolerance = 1e-9)
+  ab <- tb2$nfi_2007$table7[juris_id == "AB" & canfi_species %in% c(105L, 1201L)]
+  expect_equal(ab[, p_sw_low + p_sb_low + p_br_low + p_fl_low], c(1, 1), tolerance = 1e-12)
+  expect_equal(ab$p_fl_low, c(0.231 / 0.990, 0.064 / 1.010))
+  w7 <- tb2$nfi_2007$table7[canfi_species == 105L & juris_id == "BC"]
   expect_equal(w7$p_fl_low, 0.1866 / 1.0006)
   expect_equal(w7[, p_sw_low + p_sb_low + p_br_low + p_fl_low], 1, tolerance = 1e-12)
-  b7 <- tb2$nfi_2007$table7[canfi_species == 101L]
+  b7 <- tb2$nfi_2007$table7[canfi_species == 101L & juris_id == "BC"]
   expect_equal(b7$p_fl_low, 0.204)             # unchanged
   expect_identical(tb2$versions[file == "appendix2_table7_v2.csv", sha256],
                    digest::digest(file = file.path(d, "appendix2_table7_v2.csv"), algo = "sha256"))
@@ -146,14 +182,14 @@ test_that("Review Focus 1: minMerchAge = 0 with age-0 rows holding biomass gives
 
 test_that("Review Focus 2: a key absent from a needed table is an error naming the member and the key", {
   tb <- fixtureTables()
-  x <- rbind(bc9(105, AGB = 50), bc9(9999, AGB = 50), bc9(1201, AGB = 50)[, juris_id := "AB"])
+  x <- rbind(bc9(105, AGB = 50), bc9(9999, AGB = 50), bc9(1201, AGB = 50)[, juris_id := "QC"])
   msgs <- c(boudewynSplit = "agbKeyed", boudewynHybrid = "agbKeyed", boudewynInverse = "boudewynInverse",
             boudewynInverse2007 = "boudewynInverse2007")
   for (m in names(msgs)) {
     err <- tryCatch(merchVolume(x, m, tables = tb), error = function(e) conditionMessage(e))
     expect_match(err, msgs[[m]], fixed = TRUE, info = m)
     expect_match(err, "9999/BC/9", fixed = TRUE, info = m)
-    expect_match(err, "1201/AB/9", fixed = TRUE, info = m)
+    expect_match(err, "1201/QC/9", fixed = TRUE, info = m)
   }
   # each stage model names itself
   tm <- data.table::copy(tb); tm$tableMerch <- tm$tableMerch[canfi_species != 105L]
@@ -172,8 +208,8 @@ test_that("Review Focus 2: a key absent from a needed table is an error naming t
 test_that("Review Focus 2: a cap-only tableMerch row gives a constant share, flagged low confidence", {
   tb <- fixtureTables()
   tm <- data.table::copy(tb)
-  tm$tableMerch[canfi_species == 105L, c("a", "b", "k") := NA_real_]
-  cap <- tm$tableMerch[canfi_species == 105L, cap][1]
+  tm$tableMerch[canfi_species == 105L & juris_id == "BC", c("a", "b", "k") := NA_real_]
+  cap <- tm$tableMerch[canfi_species == 105L & juris_id == "BC", cap][1]
   x <- bc9(105, AGB = c(30, 80, 200))
   out <- merchVolume(x, "boudewynSplit", tables = tm, intermediates = TRUE)
   expect_equal(out$merchStem / out$stem, rep(cap, 3))
@@ -203,7 +239,7 @@ test_that("Review Focus 5: volume above Table 3 volm is flagged for every member
   for (m in toVolume) {
     out <- merchVolume(x, m, tables = tb)
     set <- if (m == "boudewynInverse2007") "nfi_2007" else "nfi_current"
-    volm <- tb[[set]]$table3[canfi_species == 105L, volm][1]
+    volm <- tb[[set]]$table3[canfi_species == 105L & juris_id == "BC", volm][1]
     expect_true(out$vol[2] > volm, info = m)
     expect_true(out$lowConfidence[2], info = m)
   }
@@ -244,4 +280,78 @@ test_that("factories build stage models on another table set", {
   vol07 <- biomassVolumeConversion:::eq1InverseOn("nfi_2007")(ms, x, tb)$vol
   p07 <- CBMutils::boudewynParamsM3(105L, "BC", 9L, tb$nfi_2007)
   expect_equal(vol07, CBMutils::b_mToM3(CBMutils::b_mFromStem(st, p07)$b_m, p07$table3), tolerance = 1e-6)
+})
+
+test_that("2007 crosswalk: Appendix 7 predominant-genus classes, 12 and 13 kept apart", {
+  tb <- fixtureTables()
+  cls <- biomassVolumeConversion:::.classOf2007
+  expect_identical(cls(c(101L, 204L, 701L, 802L, 901L, 1001L, 1150L, 1201L, 1303L, 1401L)),
+                   c(1L, 2L, 7L, 7L, 7L, 7L, 8L, 9L, 10L, 11L))
+  expect_identical(cls(c(1500L, 1550L, 1802L, 2104L, 3402L, 3500L, 3960L)), c(12L, 13L, 12L, 12L, 12L, 12L, 12L))
+  expect_identical(cls(c(4000L, 4500L, 5000L, 5500L)), rep(NA_integer_, 4))
+  p <- function(sp, j, ez) CBMutils::boudewynParamsM3(sp, j, ez, tb$nfi_2007)
+  expect_identical(p(1001L, "BC", 13L)$table5$genus, 7L)     # yellow cypress: cedar and other conifers
+  expect_identical(p(1802L, "BC", 13L)$table5$genus, 12L)    # red alder: other broadleaved species
+  expect_identical(p(1500L, "AB", 9L)$table5$genus, 12L)     # other hardwoods
+  expect_identical(p(1550L, "AB", 9L)$table5$genus, 13L)     # unspecified broadleaved species
+  x <- rbind(bc9(1001, AGB = c(30, 150)), bc9(1802, AGB = c(30, 150)))[, ecozone := 13L]
+  out <- merchVolume(x, "boudewynInverse2007", tables = tb)
+  expect_true(all(out$vol > 0))
+  s <- data.table::data.table(vol = c(0.5, 50, 0.5, 50), canfi_species = rep(c(1001L, 1802L), each = 2),
+                              juris_id = "BC", ecozone = 13L)
+  expect_true(all(standBiomass(s, "boudewynForward2007", tables = tb)$AGB > 0))
+  # a key whose class has no Table 5 row there is still a named error
+  t5 <- data.table::copy(tb); t5$nfi_2007$table5 <- t5$nfi_2007$table5[!(juris_id == "BC" & genus == 12L)]
+  expect_error(merchVolume(x, "boudewynInverse2007", tables = t5), "1802/BC/13")
+})
+
+test_that("eq23Inverse needs only Tables 3-5: the hybrid works without the key's Table 6 and 7 rows", {
+  tb <- data.table::copy(fixtureTables())
+  for (t in c("table6", "table7"))
+    tb$nfi_current[[t]] <- tb$nfi_current[[t]][!(canfi_species == 105L & juris_id == "BC")]
+  x <- bc9(105, AGB = c(60, 150))
+  ref <- merchVolume(x, "boudewynHybrid", tables = fixtureTables())$vol
+  expect_identical(merchVolume(x, "boudewynHybrid", tables = tb)$vol, ref)
+  expect_error(merchVolume(x, "boudewynInverse", tables = tb), "boudewynInverse.*105/BC/9")
+  # Table 5 jurisdiction substitute still applies (via CBMutils): 401/NS/7 uses NB's 2007 Table 5 row
+  st <- c(5, 40)
+  z <- data.table::data.table(canfi_species = 401L, juris_id = "NS", ecozone = 7L, AGB = c(10, 80), age = 50L)
+  expect_true(all(is.finite(biomassVolumeConversion:::eq23InverseOn("nfi_2007")(st, z, fixtureTables()))))
+})
+
+test_that("2007 Table 4 rows with a = 0 and a huge exponent: b set to 0 on load, finite results", {
+  tb <- fixtureTables()
+  expect_identical(attr(tb$nfi_2007, "zeroAmplitude"), list(table4 = 1L, table5 = 0L))
+  r4 <- tb$nfi_2007$table4[canfi_species == 401L & juris_id == "NS"]
+  expect_identical(c(r4$a, r4$b), c(0, 0))
+  expect_true(any(grepl("-2897570.962", fixtureCsv[["appendix2_table4_v2.csv"]], fixed = TRUE)))  # raw file unchanged
+  s <- data.table::data.table(vol = c(0.5, 50), canfi_species = 401L, juris_id = "NS", ecozone = 7L)
+  fw <- standBiomass(s, "boudewynForward2007", tables = tb)
+  expect_true(all(is.finite(fw$AGB) & fw$AGB > 0))
+  x <- data.table::data.table(AGB = c(10, 70), age = 50L, canfi_species = 401L, juris_id = "NS", ecozone = 7L)
+  expect_true(all(merchVolume(x, "boudewynInverse2007", tables = tb)$vol > 0))
+  # without the fix, the forward chain's NaN is caught inside the key: error names method and key
+  raw <- data.table::copy(tb); raw$nfi_2007$table4[canfi_species == 401L & juris_id == "NS", b := -2897570.962]
+  expect_error(standBiomass(s, "boudewynForward2007", tables = raw), "boudewynForward2007.*401/NS/7.*non-finite")
+})
+
+test_that("CBMutils stops inside stage models name the key", {
+  tb <- fixtureTables()
+  bad <- data.table::copy(tb); bad$tableMerch[canfi_species == 105L & juris_id == "BC", cap := 1.5]
+  expect_error(merchVolume(bc9(105, AGB = 80), "boudewynSplit", tables = bad),
+               "tableMerch.*105/BC/9.*unrealistic")
+  bad7 <- data.table::copy(tb)
+  bad7$nfi_current$table7_tb[canfi_species == 105L & juris_id == "BC", p_sw_low := 0.9]
+  bmin <- tb$nfi_current$table7_tb[canfi_species == 105L & juris_id == "BC", biom_min][1]
+  expect_error(merchVolume(bc9(105, AGB = bmin / 2), "boudewynSplit", tables = bad7),
+               "agbKeyed.*105/BC/9.*sum to 1")
+})
+
+test_that("a 7_tb row without its biomass range is flagged low confidence", {
+  tb <- data.table::copy(fixtureTables())
+  tb$nfi_current$table7_tb[canfi_species == 105L & juris_id == "AB", c("biom_min", "biom_max") := NA_real_]
+  x <- rbind(bc9(105, AGB = 80), bc9(105, AGB = 80)[, juris_id := "AB"])
+  out <- merchVolume(x, "boudewynSplit", tables = tb)
+  expect_identical(out$lowConfidence, c(FALSE, TRUE))
+  expect_true(all(out$vol > 0))
 })

@@ -50,19 +50,33 @@
   data.table::as.data.table(tbl[match(kx, kt), cols, drop = FALSE])
 }
 
-# Evaluates `expr` (in the caller's frame: assignments there take effect) and re-raises any error
-# with the member, table set and key in front, so a failure in CBMutils names the key.
-.withKey <- function(member, set, key, expr) {
-  tryCatch(expr, error = function(e)
-    stop(sprintf("%s (table set '%s', key canfi_species/juris_id/ecozone %s): %s", member, set, key,
-                 conditionMessage(e)), call. = FALSE))
+# Re-raises error `e` with the member, table set and key in front, so a failure in CBMutils names
+# the key.
+.keyError <- function(e, member, set, key) {
+  stop(sprintf("%s (table set '%s', key canfi_species/juris_id/ecozone %s): %s", member, set, key,
+               conditionMessage(e)), call. = FALSE)
+}
+
+# Every value of each vector in `vals` must be finite; otherwise an error naming member and key.
+.checkFinite <- function(vals, member, set, key) {
+  bad <- names(vals)[!vapply(vals, function(v) all(is.finite(v)), logical(1))]
+  if (length(bad))
+    stop(sprintf("%s (table set '%s', key canfi_species/juris_id/ecozone %s): non-finite %s.", member,
+                 set, key, paste(bad, collapse = ", ")), call. = FALSE)
   invisible()
 }
 
 # CBMutils::boudewynParamsM3() for each key of `x`; collects every key that fails before stopping.
-.paramsByKey <- function(x, tb, member, set) {
+# `tables = "3-5"` selects only what equations 2-3 use: the key's Table 4 row and the Table 5 row of
+# its genus (from Table 3), with CBMutils' Table 5 jurisdiction substitutes. boudewynParamsM3() also
+# picks Table 6 and 7 rows; Table 3 stands in for them there, so a key without Table 6 or 7 rows
+# still resolves, and those two entries are dropped from the result.
+.paramsByKey <- function(x, tb, member, set, tables = c("3-7", "3-5")) {
+  tables <- match.arg(tables)
   g <- .keyGroups(x)
-  bt <- tb[c("table3", "table4", "table5", "table6", "table7")]
+  bt <- if (tables == "3-7") tb[c("table3", "table4", "table5", "table6", "table7")]
+  else list(table3 = tb$table3, table4 = tb$table4, table5 = tb$table5,
+            table6 = tb$table3, table7 = tb$table3)
   bad <- character()
   params <- lapply(seq_along(g), function(i) {
     j <- g[[i]][1L]
@@ -72,7 +86,8 @@
                NULL
              })
   })
-  if (length(bad)) .missingKeys(member, set, "Tables 3-7", bad)
+  if (length(bad)) .missingKeys(member, set, paste("Tables", tables), bad)
+  if (tables == "3-5") params <- lapply(params, function(p) p[c("table3", "table4", "table5")])
   list(groups = g, params = params)
 }
 
@@ -116,6 +131,8 @@
 # ---- stage models -----------------------------------------------------------------------------
 
 # stem: AGB times the stemwood share of the biomass-keyed Tables 6_tb and 7_tb (CBMutils::biomPropAGB()).
+# A 7_tb row without its biomass range (`biom_min`, `biom_max`; e.g. 3400/SK/6) applies the 6_tb
+# curve at every biomass, with no caps: flagged low confidence.
 agbKeyedOn <- function(set = "nfi_current") {
   member <- "Stage model 'agbKeyed'"
   function(x, tables) {
@@ -126,7 +143,16 @@ agbKeyedOn <- function(set = "nfi_current") {
                                         "p_fl_low", "p_sw_high", "p_sb_high", "p_br_high", "p_fl_high"),
                      member, set, "table7_tb")
     prm <- cbind(data.table::data.table(B = x$AGB), p6, p7)
-    unname(x$AGB * CBMutils::biomPropAGB(prm)[, "pstem"])
+    out <- numeric(nrow(x))
+    g <- .keyGroups(x)
+    for (k in names(g)) {
+      idx <- g[[k]]
+      out[idx] <- tryCatch(unname(x$AGB[idx] * CBMutils::biomPropAGB(.subsetRows(prm, idx))[, "pstem"]),
+                           error = function(e) .keyError(e, member, set, k))
+      .checkFinite(list(stem = out[idx]), member, set, k)
+    }
+    attr(out, "lowConfidence") <- is.na(p7$biom_min) | is.na(p7$biom_max)
+    out
   }
 }
 
@@ -143,7 +169,14 @@ tableMerchOn <- function(set = "tableMerch") {
       stop(sprintf("%s: tableMerch has no `cap` for key(s) %s.", member,
                    paste(unique(.keyOf(x)[noCap]), collapse = ", ")), call. = FALSE)
     capOnly <- is.na(rows$a) | is.na(rows$b) | is.na(rows$k)
-    out <- .propMerch()(stem, x$age, rows) * stem
+    out <- numeric(length(stem))
+    g <- .keyGroups(x)
+    for (k in names(g)) {
+      idx <- g[[k]]
+      out[idx] <- tryCatch(.propMerch()(stem[idx], x$age[idx], .subsetRows(rows, idx)) * stem[idx],
+                           error = function(e) .keyError(e, member, set, k))
+      .checkFinite(list(merchStem = out[idx]), member, set, k)
+    }
     attr(out, "lowConfidence") <- capOnly
     out
   }
@@ -175,18 +208,22 @@ eq23InverseOn <- function(set = "nfi_current") {
   member <- "Stage model 'eq23Inverse'"
   function(stem, x, tables) {
     tb <- .needSet(tables, set, member)
-    pk <- .paramsByKey(x, tb, member, set)
+    pk <- .paramsByKey(x, tb, member, set, tables = "3-5")
     out <- numeric(length(stem))
     low <- logical(length(stem))
     for (i in seq_along(pk$groups)) {
       idx <- pk$groups[[i]]
       p <- pk$params[[i]]
-      r <- CBMutils::b_mFromStem(stem[idx], p)
-      bm <- r$b_m
-      amb <- which(r$ambiguous %in% TRUE)
-      if (length(amb))
-        bm[amb] <- .blendRoots(stem[idx][amb], r$b_m[amb], r$b_mMax[amb],
-                               function(b) .stemOfB_m(b, p))
+      key <- names(pk$groups)[i]
+      tryCatch({
+        r <- CBMutils::b_mFromStem(stem[idx], p)
+        bm <- r$b_m
+        amb <- which(r$ambiguous %in% TRUE)
+        if (length(amb))
+          bm[amb] <- .blendRoots(stem[idx][amb], r$b_m[amb], r$b_mMax[amb],
+                                 function(b) .stemOfB_m(b, p))
+      }, error = function(e) .keyError(e, member, set, key))
+      .checkFinite(list(merchStem = bm[!is.na(bm)]), member, set, key)   # NA: unreachable, below
       out[idx] <- bm
       low[idx] <- r$ambiguous %in% TRUE
     }
@@ -237,10 +274,13 @@ eq1InverseOn <- function(set = "nfi_current") {
     volOut <- stemOut <- merchOut <- numeric(n)
     lowOut <- logical(n)
     nUnresolved <- 0L
-    for (gi in seq_along(pk$groups)) .withKey(sprintf("Method '%s'", name), set, names(pk$groups)[gi], {
+    member <- sprintf("Method '%s'", name)
+    for (gi in seq_along(pk$groups)) {
       idx <- pk$groups[[gi]]
       params <- pk$params[[gi]]
+      key <- names(pk$groups)[gi]
       B <- x$AGB[idx]
+      tryCatch({   # today's body, kept at its original indentation
       inv <- CBMutils::AGBtoM3(B, params)
       vol <- inv$vol
       amb <- which(inv$ambiguous %in% TRUE)
@@ -256,15 +296,19 @@ eq1InverseOn <- function(set = "nfi_current") {
         w <- (B[amb] - edges[1, ]) / (edges[2, ] - edges[1, ])
         vol[amb] <- inv$vol[amb] + pmin(pmax(w, 0), 1) * (inv$volMax[amb] - inv$vol[amb])
       }
+      }, error = function(e) .keyError(e, member, set, key))
       unresolved <- is.na(vol)
       nUnresolved <- nUnresolved + sum(unresolved)
       vol[unresolved] <- 0
       volOut[idx] <- pmax(0, vol)
       lowOut[idx] <- (inv$lowConfidence & vol > 0) %in% TRUE | unresolved
-      parts <- .forwardParts(volOut[idx], params)
+      parts <- tryCatch(.forwardParts(volOut[idx], params),
+                        error = function(e) .keyError(e, member, set, key))
       stemOut[idx] <- parts$b_m + parts$b_n + parts$b_s
       merchOut[idx] <- parts$b_m
-    })
+      .checkFinite(list(vol = volOut[idx], stem = stemOut[idx], merchStem = merchOut[idx]),
+                   member, set, key)
+    }
     if (nUnresolved > 0)
       warning(sprintf("%s: %d row(s) with missing or unreachable biomass; volume set to 0 and flagged low confidence.",
                       name, nUnresolved), call. = FALSE)
@@ -283,9 +327,12 @@ eq1InverseOn <- function(set = "nfi_current") {
     n <- nrow(x)
     res <- lapply(stats::setNames(nm = c("AGB", "stem", "merchStem", "bark", "branches", "foliage")),
                   function(i) numeric(n))
-    for (gi in seq_along(pk$groups)) .withKey(sprintf("Method '%s'", name), set, names(pk$groups)[gi], {
+    member <- sprintf("Method '%s'", name)
+    for (gi in seq_along(pk$groups)) {
       idx <- pk$groups[[gi]]
-      pt <- .forwardParts(x$vol[idx], pk$params[[gi]])
+      key <- names(pk$groups)[gi]
+      pt <- tryCatch(.forwardParts(x$vol[idx], pk$params[[gi]]),
+                     error = function(e) .keyError(e, member, set, key))
       stem <- pt$b_m + pt$b_n + pt$b_s
       rest <- pt$AGB - stem
       other <- pt$pbark + pt$pbranches + pt$pfol
@@ -295,7 +342,8 @@ eq1InverseOn <- function(set = "nfi_current") {
       res$bark[idx] <- rest * pt$pbark / other
       res$branches[idx] <- rest * pt$pbranches / other
       res$foliage[idx] <- rest * pt$pfol / other
-    })
+      .checkFinite(lapply(res, function(v) v[idx]), member, set, key)
+    }
     data.table::as.data.table(res)
   }
 }
