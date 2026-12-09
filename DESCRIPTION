@@ -11,7 +11,8 @@ License: GPL-3
 Encoding: UTF-8
 Depends: R (>= 4.3)
 Imports: CBMutils, data.table, digest, reproducible, stats, utils
-Suggests: googledrive, testthat (>= 3.0.0)
+Suggests: googledrive, knitr, rmarkdown, testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Remotes: AllenLarocque/CBMutils@99809d2
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

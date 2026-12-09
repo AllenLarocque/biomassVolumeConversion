@@ -12,3 +12,9 @@
   or reverse, with a per-row `lowConfidence`. Unchanged stage models reuse the outputs already
   computed (ratio exactly 1); whole-chain `boudewynInverse` and `boudewynInverse2007` take part
   through their equation 2-3 and 1 inverses. Stage factories carry a `stageId`.
+* README: both contracts with examples, the members of each direction, and "The broad issue"
+  (why converting biomass to volume has no right answer, with sources).
+* Vignette `boudewyn-family` (precomputed; re-knit with `data-raw/knit-vignette.R`): the onset and
+  three-stage diagram, each stage's data basis, per-stage curves and attribution in both swap orders
+  for four BC species, coverage of every member over all NFI keys, and the largest gap between
+  `boudewynSplit` and `boudewynInverse` for every BC key (`data-raw/familySummary.R`).
