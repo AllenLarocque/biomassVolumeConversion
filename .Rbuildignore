@@ -1,0 +1,6 @@
+^LICENSE$
+^README\.md$
+^\.Rproj\.user$
+^.*\.Rproj$
+^data-raw$
+^vignettes/.*\.Rmd\.orig$
