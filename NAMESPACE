@@ -2,6 +2,7 @@
 
 S3method(conditionMessage,mvRepeatedWarning)
 export(attributeStages)
+export(boudewynKeys)
 export(merchVolume)
 export(merchVolumeMethod)
 export(merchVolumeMethods)
