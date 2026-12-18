@@ -1,3 +1,10 @@
+# biomassVolumeConversion 0.1.1
+
+* `boudewynKeys()`: the species to Boudewyn parameter keys lookup (CanFI species code, jurisdiction,
+  ecozone) that biomass_yieldTablesWS3 keeps in its own table. The table ships as
+  `inst/extdata/species_boudewyn_lookup.csv` (a byte-for-byte copy of the module's); an ecozone
+  argument overrides the table's default, and species with no row are all named in the error.
+
 # biomassVolumeConversion 0.1.0
 
 * Package skeleton: the `merchVolume()` (biomass to volume) and `standBiomass()` (volume to
