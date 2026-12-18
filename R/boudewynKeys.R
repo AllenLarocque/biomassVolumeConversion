@@ -26,7 +26,7 @@ boudewynKeys <- function(speciesCode, jurisdiction = "BC", ecozone = NA_integer_
   if (!is.character(jurisdiction) || length(jurisdiction) != 1L || is.na(jurisdiction))
     stop("jurisdiction must be a single string")
   if (!(length(ecozone) %in% c(1L, length(speciesCode))) || !(is.numeric(ecozone) || all(is.na(ecozone))) ||
-      any(is.infinite(ecozone)) || any(ecozone != round(ecozone), na.rm = TRUE))
+      any(is.infinite(ecozone)) || any(abs(ecozone) > .Machine$integer.max, na.rm = TRUE) || any(ecozone != round(ecozone), na.rm = TRUE))
     stop("ecozone must be whole numbers (finite) or NA, of length 1 or length(speciesCode)")
   if (is.null(lookup)) {
     lookup <- data.table::fread(system.file("extdata", "species_boudewyn_lookup.csv",
@@ -37,7 +37,8 @@ boudewynKeys <- function(speciesCode, jurisdiction = "BC", ecozone = NA_integer_
   if (!all(need %in% names(lookup)))
     stop("lookup lacks the column(s): ", paste(setdiff(need, names(lookup)), collapse = ", "))
 
-  # the filter is computed outside `[`, so a lookup column named like an argument cannot shadow it
+  # keep only the needed columns: no foreign column can shadow a local name inside `[`
+  lookup <- lookup[, need, with = FALSE]
   inJuris <- lookup$juris_id == jurisdiction
   rows <- lookup[which(inJuris)]
   hit <- match(speciesCode, rows$speciesCode)

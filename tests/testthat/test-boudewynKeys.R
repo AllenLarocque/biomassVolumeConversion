@@ -63,3 +63,18 @@ test_that("ecozone is validated; a vector is per species with NA using the defau
   k <- boudewynKeys(c("Pice_mar", "Popu_tre"), "BC", c(14L, NA))
   expect_identical(k$ecozone, c(14L, 9L))
 })
+
+test_that("foreign lookup columns named like local variables do not shadow them", {
+  lut <- data.table::data.table(
+    speciesCode = c("Aaaa_bbb", "Cccc_ddd"), canfi_species = c(7L, 8L), sw_hw = "sw",
+    juris_id = "AB", ecozone_default = c(6L, 5L),
+    inJuris = FALSE, hit = c(2L, 1L), rows = "x", ez = 99L)
+  k <- boudewynKeys(c("Cccc_ddd", "Aaaa_bbb"), "AB", lookup = lut)
+  expect_equal(k$canfi_species, c(8L, 7L))
+  expect_identical(k$ecozone, c(5L, 6L))
+})
+
+test_that("ecozone beyond the integer range is an error", {
+  expect_error(boudewynKeys("Pice_mar", "BC", 1e10), "ecozone")
+  expect_error(boudewynKeys("Pice_mar", "BC", -1e10), "ecozone")
+})
