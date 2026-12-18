@@ -16,8 +16,8 @@ boudewynKeys(
 
 \item{jurisdiction}{Single jurisdiction code matching the lookup's \code{juris_id}. Default \code{"BC"}.}
 
-\item{ecozone}{Single whole number, or \code{NA} (the default). \code{NA} uses each species' \code{ecozone_default}
-from the lookup; a number is used for every species.}
+\item{ecozone}{Whole number(s), or \code{NA} (the default), of length 1 or \code{length(speciesCode)}. \code{NA} uses
+that species' \code{ecozone_default} from the lookup; a number is used as given. \code{Inf} or fractions are an error.}
 
 \item{lookup}{\code{NULL} (the default: the package's table) or a table with the columns
 \code{speciesCode}, \code{canfi_species}, \code{juris_id} and \code{ecozone_default}.}

@@ -7,8 +7,8 @@
 #'
 #' @param speciesCode Character vector of LandR species codes (for example `"Pice_mar"`).
 #' @param jurisdiction Single jurisdiction code matching the lookup's `juris_id`. Default `"BC"`.
-#' @param ecozone Single whole number, or `NA` (the default). `NA` uses each species' `ecozone_default`
-#'   from the lookup; a number is used for every species.
+#' @param ecozone Whole number(s), or `NA` (the default), of length 1 or `length(speciesCode)`. `NA` uses
+#'   that species' `ecozone_default` from the lookup; a number is used as given. `Inf` or fractions are an error.
 #' @param lookup `NULL` (the default: the package's table) or a table with the columns
 #'   `speciesCode`, `canfi_species`, `juris_id` and `ecozone_default`.
 #'
@@ -25,9 +25,9 @@ boudewynKeys <- function(speciesCode, jurisdiction = "BC", ecozone = NA_integer_
     stop("speciesCode must be a character vector without NA")
   if (!is.character(jurisdiction) || length(jurisdiction) != 1L || is.na(jurisdiction))
     stop("jurisdiction must be a single string")
-  if (length(ecozone) != 1L || !(is.na(ecozone) ||
-      (is.numeric(ecozone) && ecozone == round(ecozone))))
-    stop("ecozone must be a single whole number or NA")
+  if (!(length(ecozone) %in% c(1L, length(speciesCode))) || !(is.numeric(ecozone) || all(is.na(ecozone))) ||
+      any(is.infinite(ecozone)) || any(ecozone != round(ecozone), na.rm = TRUE))
+    stop("ecozone must be whole numbers (finite) or NA, of length 1 or length(speciesCode)")
   if (is.null(lookup)) {
     lookup <- data.table::fread(system.file("extdata", "species_boudewyn_lookup.csv",
                                             package = "biomassVolumeConversion"))
@@ -37,7 +37,9 @@ boudewynKeys <- function(speciesCode, jurisdiction = "BC", ecozone = NA_integer_
   if (!all(need %in% names(lookup)))
     stop("lookup lacks the column(s): ", paste(setdiff(need, names(lookup)), collapse = ", "))
 
-  rows <- lookup[lookup$juris_id == jurisdiction]
+  # the filter is computed outside `[`, so a lookup column named like an argument cannot shadow it
+  inJuris <- lookup$juris_id == jurisdiction
+  rows <- lookup[which(inJuris)]
   hit <- match(speciesCode, rows$speciesCode)
   if (anyNA(hit)) {
     missing <- unique(speciesCode[is.na(hit)])
@@ -45,10 +47,11 @@ boudewynKeys <- function(speciesCode, jurisdiction = "BC", ecozone = NA_integer_
          " in jurisdiction '", jurisdiction, "'")
   }
   rows <- rows[hit]
+  ez <- rep_len(as.integer(ecozone), length(speciesCode))
   data.table::data.table(
     speciesCode   = speciesCode,
     canfi_species = rows$canfi_species,
     juris_id      = jurisdiction,
-    ecozone       = if (is.na(ecozone)) as.integer(rows$ecozone_default) else as.integer(ecozone)
+    ecozone       = data.table::fifelse(is.na(ez), as.integer(rows$ecozone_default), ez)
   )
 }

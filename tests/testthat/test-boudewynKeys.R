@@ -43,3 +43,23 @@ test_that("missing species stop, all named", {
   expect_error(boudewynKeys(c("Pice_mar", "Xxx_yyy")), "Xxx_yyy")
   expect_error(boudewynKeys("Pice_mar", "ZZ"), "Pice_mar.*ZZ")
 })
+
+test_that("a lookup column named like an argument does not shadow it", {
+  lut <- data.table::data.table(
+    speciesCode = c("Aaaa_bbb", "Aaaa_bbb"), canfi_species = c(7L, 8L), sw_hw = "sw",
+    juris_id = c("AB", "BC"), ecozone_default = c(6L, 9L),
+    jurisdiction = c("BC", "AB"))
+  k <- boudewynKeys("Aaaa_bbb", "AB", lookup = lut)
+  expect_equal(k$canfi_species, 7L)
+  expect_identical(k$ecozone, 6L)
+  expect_equal(boudewynKeys("Aaaa_bbb", "BC", lookup = lut)$canfi_species, 8L)
+})
+
+test_that("ecozone is validated; a vector is per species with NA using the default", {
+  expect_error(boudewynKeys("Pice_mar", "BC", Inf), "ecozone")
+  expect_error(boudewynKeys("Pice_mar", "BC", 1.5), "ecozone")
+  expect_error(boudewynKeys("Pice_mar", "BC", "a"), "ecozone")
+  expect_error(boudewynKeys(c("Pice_mar", "Popu_tre"), "BC", 1:3), "ecozone")
+  k <- boudewynKeys(c("Pice_mar", "Popu_tre"), "BC", c(14L, NA))
+  expect_identical(k$ecozone, c(14L, 9L))
+})
